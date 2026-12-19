@@ -1,0 +1,12 @@
+{
+  "name": "i2c-match-editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "I2C 读写数据匹配模板编辑器：WaveDrom 风格 canvas 波形 + Vue 3 + Floating UI，单文件页面",
+  "type": "module",
+  "scripts": {
+    "check": "node tools/timing-check.mjs && node tools/match-check.mjs",
+    "check:timing": "node tools/timing-check.mjs",
+    "check:match": "node tools/match-check.mjs"
+  }
+}

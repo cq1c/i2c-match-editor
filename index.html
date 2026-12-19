@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>I2C 数据匹配配置</title>
+<meta name="claude:search" content="A graphical editor for I2C transaction match patterns, drawn as a WaveDrom-style SDA/SCL timing diagram on canvas. Click ACK cells to cycle ACK, NACK or don't care, drag-select bytes to set exact values, bit patterns, any-n-bytes, integer comparisons or OR alternatives in a floating menu, and hover + buttons to insert elements. Don't-care bits show both SDA levels at once. A test frame is matched live, with undo, redo, copy, paste, JSON and WaveJSON output; similar to a logic analyzer protocol trigger editor.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+SC:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#1f2428);--ink:light-dark(#0b0d0f,#eef1f3);--mu:light-dark(#56606b,#9aa4ad);--ln:light-dark(#c3cad1,#353c43);--red:#e8251a;--ok:light-dark(#137a3e,#46c47a);--scl:light-dark(#b8c0c8,#535d67);--tint:light-dark(#e9edf1,#2a3137);--one:light-dark(#d9e1e9,#323b44);--sel:#2563eb}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(14px,2.4vw,28px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Inter Tight","Noto Sans SC",sans-serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:21px}h3{font-size:15px}
+.mono,pre,textarea{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+.panel{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:16px}
+.btn,select,.inp{min-height:44px;padding:8px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--pn)}
+.btn{cursor:pointer}.btn:hover{border-color:var(--ink)}.btn:disabled{opacity:.4;cursor:default;border-color:var(--ln)}
+.btn.pri{background:var(--ink);color:var(--pn);border-color:var(--ink)}
+.meta{color:var(--mu);font-size:14px}.err{color:var(--red);font-size:14px}
+:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band" style="padding-bottom:6px">
+<style>
+header h1{font-size:clamp(30px,4.2vw,46px)}
+header p{margin:8px 0 0;color:var(--mu);max-width:76ch}
+</style>
+<div class="wrap">
+<h1>I²C 读写数据匹配</h1>
+<p>波形就是匹配模板：点 ACK 位切换应答，拖选字节设定值，悬停字节两侧的 + 插入新的匹配项。下方用示例帧实时检验。</p>
+</div>
+</header>
+<style>
+.tbw{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px 32px;align-items:end}
+.src{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.verdict{display:grid;justify-items:end;gap:2px}
+#vd{font:600 clamp(34px,5vw,56px)/1 "Inter Tight","Noto Sans SC",sans-serif}
+#vd.no{color:var(--red)}
+@media(max-width:640px){.tbw{grid-template-columns:minmax(0,1fr)}.verdict{justify-items:start}}
+.wv{padding:0;overflow:hidden}
+.wvh{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--ln)}
+.wvh h2{margin-right:auto}
+.wvb{display:grid;grid-template-columns:52px minmax(0,1fr)}
+.lab{display:block;fill:var(--mu);font:600 13px Inter,"Noto Sans SC",sans-serif}
+.scr{overflow-x:auto;border-left:1px solid var(--ln);overscroll-behavior-x:contain}
+.scrin{position:relative;width:max-content}
+#cv{display:block;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:pan-x}
+.plus{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;border:1.5px solid var(--sel);background:var(--pn);color:var(--sel);font:600 20px/1 Inter,sans-serif;cursor:pointer;display:grid;place-items:center;padding:0;box-shadow:0 2px 6px rgb(0 0 0/.18)}
+.plus:hover{background:var(--sel);color:#fff}
+.expr{padding:10px 16px;border-top:1px solid var(--ln);font:14px/1.5 "JetBrains Mono",monospace;overflow-wrap:anywhere}
+.expr b{font-weight:600;color:var(--mu);font-family:Inter,"Noto Sans SC",sans-serif;margin-right:8px}
+.wvf{padding:8px 16px;border-top:1px solid var(--ln)}
+.tst{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:780px){.tst{grid-template-columns:minmax(0,1fr)}}
+#ftxt{width:100%;min-height:96px;padding:10px;border:1px solid var(--ln);border-radius:8px;background:var(--pn);font-size:14px;line-height:1.5}
+.res{display:grid;gap:8px}
+.res .big{font-weight:600;font-size:17px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:13px/1.4 "JetBrains Mono",monospace;padding:4px 8px;border-radius:6px;background:var(--tint)}
+.lh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:10px}.lh h2{margin-right:auto}
+#json{margin:0;padding:14px;background:var(--pn);border:1px solid var(--ln);border-radius:10px;font-size:13px;line-height:1.5;max-height:360px;overflow:auto}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--ln);border-radius:8px;overflow:hidden;background:var(--pn)}
+.seg button{min-height:40px;min-width:40px;padding:6px 11px;border:0;border-right:1px solid var(--ln);background:transparent;cursor:pointer;font-size:15px}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--pn)}
+.pop{position:fixed;left:0;top:0;z-index:20;width:min(440px,calc(100vw - 16px));max-height:min(78vh,640px);overflow:auto;background:var(--pn);border:1px solid var(--ink);border-radius:12px;padding:14px;display:grid;gap:12px;box-shadow:0 12px 32px rgb(0 0 0/.22)}
+.pop .hd{display:flex;align-items:center;gap:8px}.pop .hd h3{margin-right:auto}
+.pop .row{display:grid;gap:6px}.pop .lb{font-size:13px;color:var(--mu);font-weight:500}
+.pop .fl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pop .inp{flex:1 1 150px;width:150px;font-family:"JetBrains Mono",monospace}
+.pop .x{min-width:40px;min-height:40px;border:0;background:transparent;color:var(--mu);font-size:22px;cursor:pointer;border-radius:6px}
+.bits{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
+.bits button{min-height:44px;border:1px solid var(--ln);border-radius:6px;background:var(--pn);font:600 17px "JetBrains Mono",monospace;cursor:pointer}
+.bits button.b1{background:var(--one)}.bits button.bx{color:var(--mu);background:repeating-linear-gradient(135deg,transparent 0 5px,var(--tint) 5px 10px)}
+.qk{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px}
+.qk .btn{font-size:14px;padding:6px 8px}
+</style>
+<div id="app"><p class="band meta" id="boot">正在加载 Vue 3 …</p></div>
+<div id="pal" hidden><i data-k="ink" style="color:var(--ink)"></i><i data-k="mu" style="color:var(--mu)"></i><i data-k="ln" style="color:var(--ln)"></i><i data-k="pn" style="color:var(--pn)"></i><i data-k="tint" style="color:var(--tint)"></i><i data-k="one" style="color:var(--one)"></i><i data-k="scl" style="color:var(--scl)"></i><i data-k="ok" style="color:var(--ok)"></i><i data-k="red" style="color:var(--red)"></i><i data-k="sel" style="color:var(--sel)"></i></div>
+<script src="https://cdn.jsdelivr.net/npm/vue@3.4.21/dist/vue.global.prod.js" onerror="document.getElementById('boot').textContent='Vue 3 加载失败，请检查网络后刷新。'"></script>
+<script src="https://cdn.jsdelivr.net/npm/@floating-ui/core@1.6.0/dist/floating-ui.core.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@floating-ui/dom@1.6.3/dist/floating-ui.dom.umd.min.js"></script>
+<script>
+{
+const hx=v=>v.toString(16).toUpperCase().padStart(2,'0');
+const asc=s=>[...s].map(c=>hx(c.charCodeAt(0))).join(' ');
+const SAMPLES={
+  eeprom:{name:'EEPROM 页写 · ASCII',txt:'S A0 00 40 '+asc('TEMP=+23.5C;ID=SN0042;FW=v1.08\r\n')+' P'},
+  sensor:{name:'温度传感器读取 · 有符号',txt:'S 90 00 Sr 91 FF 38 5A C3! P'},
+  nack:{name:'地址无应答 · NACK',txt:'S 3C! P'}
+};
+const CTRL={0:'NUL',9:'TAB',10:'LF',13:'CR',32:'SP'};
+const OPS={eq:'=',ne:'≠',gt:'>',ge:'≥',lt:'<',le:'≤',in:'∈'};
+const ACKS=[['a','ACK'],['n','NACK'],['x','任意']],ACKW={a:'ack',n:'nack',x:'any'};
+const isCond=t=>t==='S'||t==='Sr'||t==='P';
+const chr=v=>CTRL[v]||(v>32&&v<127?String.fromCharCode(v):'');
+const bitStr=(v,m)=>Array.from({length:8},(_,k)=>(m>>(7-k))&1?String((v>>(7-k))&1):'x').join('');
+const ackOk=(mode,nack)=>mode==='x'||(mode==='n')===nack;
+
+function parseFrame(s){
+  const ev=[],bytes=[];let next='addr',rw='w';
+  for(const tok of s.trim().split(/[\s,]+/)){
+    if(!tok)continue;
+    const u=tok.toUpperCase();
+    if(u==='S'||u==='SR'){ev.push({t:u==='S'?'S':'Sr'});next='addr';continue}
+    if(u==='P'){ev.push({t:'P'});continue}
+    const m=u.match(/^(?:0X)?([0-9A-F]{1,2})(!?)$/);
+    if(!m)throw new Error('无法识别：'+tok);
+    const v=parseInt(m[1],16);let role;
+    if(next==='addr'){role='addr';rw=v&1?'r':'w';next='data'}else role=rw;
+    const b={v,nack:!!m[2],role,i:bytes.length};bytes.push(b);ev.push({t:'B',b});
+  }
+  if(!bytes.length)throw new Error('帧里没有字节');
+  return {ev,bytes};
+}
+
+function parsePat(fmt,s){
+  const out=[];s=s||'';
+  if(fmt==='ascii'){
+    const t=s.replace(/\\(x[0-9a-fA-F]{2}|[rnt0\\])/g,(m,e)=>e[0]==='x'?String.fromCharCode(parseInt(e.slice(1),16)):({r:'\r',n:'\n',t:'\t','0':'\0','\\':'\\'})[e]);
+    for(const c of t){const v=c.charCodeAt(0);if(v>255)throw new Error('ASCII 不支持字符「'+c+'」');out.push({m:255,v})}
+  }else if(fmt==='hex'){
+    const t=s.replace(/0x/gi,'').replace(/[\s,_]/g,'');
+    if(!/^[0-9a-fA-F?xX]*$/.test(t))throw new Error('十六进制只能含 0–9、A–F，? 或 x 表示任意');
+    if(t.length%2)throw new Error('十六进制需成对书写，如 4F 4B');
+    for(let k=0;k<t.length;k+=2){let m=0,v=0;for(const c of t.slice(k,k+2)){m<<=4;v<<=4;if(!/[?xX]/.test(c)){m|=15;v|=parseInt(c,16)}}out.push({m,v})}
+  }else{
+    const t=s.replace(/0b/gi,'').replace(/[\s,_]/g,'');
+    if(!/^[01xX?]*$/.test(t))throw new Error('二进制只能含 0、1、x');
+    if(t.length%8)throw new Error(`二进制须 8 位一组（当前 ${t.length} 位）`);
+    for(let k=0;k<t.length;k+=8){let m=0,v=0;for(const c of t.slice(k,k+8)){m<<=1;v<<=1;if(c==='0'||c==='1'){m|=1;v|=+c}}out.push({m,v})}
+  }
+  if(!out.length)throw new Error('请输入要匹配的值');
+  return out;
+}
+
+function parseNum(s,fmt,signed,w){
+  let t=(s||'').trim().replace(/[_\s]/g,''),neg=false,raw=false,n;
+  if(/^[+-]/.test(t)){neg=t[0]==='-';t=t.slice(1)}
+  if(/^0x[0-9a-f]+$/i.test(t)||/^0b[01]+$/i.test(t)){n=BigInt(t);raw=true}
+  else if(fmt==='hex'&&/^[0-9a-f]+$/i.test(t)){n=BigInt('0x'+t);raw=true}
+  else if(fmt==='bin'&&/^[01]+$/.test(t)){n=BigInt('0b'+t);raw=true}
+  else if(/^\d+$/.test(t))n=BigInt(t);
+  else throw new Error('不是有效整数：'+((s||'').trim()||'空'));
+  const full=1n<<BigInt(8*w);
+  if(raw&&signed&&!neg&&n>=full>>1n&&n<full)n-=full;
+  return neg?-n:n;
+}
+
+// "u16:0x1234 i8:-2 65 u32le:7" -> bytes (default u8, big-endian)
+function encodeInts(s){
+  const out=[];
+  for(const tok of (s||'').trim().split(/[\s,;]+/)){
+    if(!tok)continue;
+    const m=tok.match(/^(?:([ui])(8|16|32|64)(be|le)?:)?(.+)$/i),sg=!!m[1]&&m[1].toLowerCase()==='i',w=m[2]?+m[2]/8:1,le=(m[3]||'').toLowerCase()==='le';
+    let n=parseNum(m[4],'dec',sg,w);
+    const full=1n<<BigInt(8*w),lo=sg?-(full>>1n):0n,hi=sg?(full>>1n)-1n:full-1n;
+    if(n<lo||n>hi)throw new Error(`${tok} 超出 ${sg?'i':'u'}${w*8} 的范围`);
+    if(n<0n)n+=full;
+    const bs=[];for(let k=0;k<w;k++){bs.unshift(Number(n&255n));n>>=8n}
+    out.push(...(le?bs.reverse():bs));
+  }
+  if(!out.length)throw new Error('请输入整数，如 u16:0x1234 i8:-2 65');
+  return out;
+}
+
+let UID=1;const nid=()=>UID++;
+const mkB=(v,m=255,ack='a')=>({id:nid(),t:'B',v:v&m,m,ack});
+const mkC=t=>({id:nid(),t});
+const mkAny=(n,ack='a')=>({id:nid(),t:'any',n,ack});
+const mkCmp=o=>({id:nid(),t:'cmp',len:2,op:'in',fmt:'dec',val:'0',val2:'100',signed:false,be:true,ack:'a',...o});
+const mkOr=(alts,fmt='ascii',ack='a')=>({id:nid(),t:'or',fmt,alts,ack});
+const clone=el=>({...el,id:nid()});
+const DEFPAT=()=>[mkC('S'),mkB(0xA0,0xFE),mkCmp({len:2,op:'lt',fmt:'hex',val:'0x0100'}),mkAny('n'),mkOr('ID=|SN='),
+  mkB(0x53),mkB(0x4E),mkAny('n'),mkB(0x0D),mkB(0x0A,255,'x'),mkC('P')];
+
+const altList=el=>el.alts.split('|').map(a=>parsePat(el.fmt,el.fmt==='ascii'?a:a.trim()));
+const orLen=el=>{try{return Math.max(...altList(el).map(a=>a.length))}catch(e){return 1}};
+const nBytes=el=>el.t==='B'?1:el.t==='cmp'?el.len:el.t==='or'?orLen(el):el.t==='any'?(el.n==='n'?0:el.n):0;
+function cmpVal(el,d){let u=0n;for(const v of el.be?d:[...d].reverse())u=(u<<8n)|BigInt(v);const full=1n<<BigInt(8*d.length);return el.signed&&u>=full>>1n?u-full:u}
+function cmpOk(el,d){
+  const x=cmpVal(el,d),a=parseNum(el.val,el.fmt,el.signed,el.len),b=el.op==='in'?parseNum(el.val2,el.fmt,el.signed,el.len):0n,lo=a<b?a:b,hi=a<b?b:a;
+  return {eq:x===a,ne:x!==a,gt:x>a,ge:x>=a,lt:x<a,le:x<=a,in:x>=lo&&x<=hi}[el.op];
+}
+function validate(el){
+  if(el.t==='cmp'){if(!(el.len>=1&&el.len<=8))throw new Error('数值比较须为 1–8 字节');parseNum(el.val,el.fmt,el.signed,el.len);if(el.op==='in')parseNum(el.val2,el.fmt,el.signed,el.len)}
+  if(el.t==='or'){const a=altList(el);if(a.length<2)throw new Error('「或」至少需要两个候选，用 | 分隔')}
+  if(el.t==='any'&&!(el.n==='n'||(Number.isInteger(el.n)&&el.n>=1&&el.n<=255)))throw new Error('长度须为 1–255 的整数，或 n 表示不限');
+}
+
+const cmpText=el=>{const ty=`${el.signed?'s':'u'}${el.len*8}${el.len>1?(el.be?'BE':'LE'):''}`;return el.op==='in'?`${ty} ∈ [${el.val}, ${el.val2}]`:`${ty} ${OPS[el.op]} ${el.val}`};
+const orText=el=>el.alts.split('|').map(a=>el.fmt==='ascii'?`'${a}'`:a.trim()).join(' | ');
+function dataText(el,addr){
+  if(el.t==='B'){
+    if(el.m===255)return addr?`${hx(el.v)} · ${hx(el.v>>1)} ${el.v&1?'R':'W'}`:hx(el.v)+(chr(el.v)?' · '+chr(el.v):'');
+    const b=bitStr(el.v,el.m);return addr&&(el.m&0xFE)===0xFE?`${b} · ${hx(el.v>>1)} R/W`:b;
+  }
+  if(el.t==='any')return `任意 ×${el.n}`;
+  if(el.t==='cmp')return cmpText(el);
+  if(el.t==='or')return orText(el);
+  return el.t;
+}
+const ackSuf=a=>a==='a'?'':a==='n'?'·N':'·*';
+function exprText(pat){
+  const out=[];let s='';const flush=()=>{if(s){out.push(`'${s}'`);s=''}};
+  for(const el of pat){
+    if(el.t==='B'&&el.m===255&&el.ack==='a'&&el.v>32&&el.v<127&&el.v!==39){s+=String.fromCharCode(el.v);continue}
+    flush();
+    if(isCond(el.t))out.push(el.t);
+    else if(el.t==='B')out.push((el.m===255?hx(el.v):bitStr(el.v,el.m))+ackSuf(el.ack));
+    else if(el.t==='any')out.push(`*${el.n}`+ackSuf(el.ack));
+    else out.push(`(${el.t==='cmp'?cmpText(el):orText(el)})`+ackSuf(el.ack));
+  }
+  flush();return out.join(' ');
+}
+
+// Anchored match of the whole frame against the pattern; backtracking for *n and OR, memoised failures.
+function matchFrame(pat,F){
+  const ev=F.ev,N=ev.length,dead=new Set(),spans=[];let best={fi:-1,pi:0};
+  const rec=(pi,fi)=>{
+    if(fi>best.fi||(fi===best.fi&&pi>best.pi))best={fi,pi};
+    if(pi===pat.length)return fi===N;
+    const key=pi*65536+fi;if(dead.has(key))return false;
+    const el=pat[pi],isB=k=>fi+k<N&&ev[fi+k].t==='B',by=k=>ev[fi+k].b,go=n=>{spans[pi]=[fi,fi+n];return rec(pi+1,fi+n)};
+    let ok=false;
+    try{
+      if(isCond(el.t))ok=fi<N&&ev[fi].t===el.t&&go(1);
+      else if(el.t==='B')ok=isB(0)&&((by(0).v^el.v)&el.m)===0&&ackOk(el.ack,by(0).nack)&&go(1);
+      else if(el.t==='any'){let mx=0;while(isB(mx)&&ackOk(el.ack,by(mx).nack))mx++;
+        if(el.n==='n'){for(let k=0;k<=mx&&!ok;k++)ok=go(k)}else ok=el.n<=mx&&go(el.n)}
+      else if(el.t==='cmp'){let k=0;while(k<el.len&&isB(k)&&ackOk(el.ack,by(k).nack))k++;
+        ok=k===el.len&&cmpOk(el,Array.from({length:k},(_,j)=>by(j).v))&&go(k)}
+      else for(const alt of altList(el)){if(ok)break;let k=0;
+        while(k<alt.length&&isB(k)&&ackOk(el.ack,by(k).nack)&&((by(k).v^alt[k].v)&alt[k].m)===0)k++;
+        if(k===alt.length)ok=go(k)}
+    }catch(e){ok=false}
+    if(!ok)dead.add(key);
+    return ok;
+  };
+  const ok=rec(0,0);
+  return {ok,spans:ok?spans:[],fail:ok?null:best};
+}
+const tokDesc=(F,fi)=>{const e=F.ev[fi];if(!e)return '帧结尾';if(e.t!=='B')return e.t;return `#${e.b.i}（${hx(e.b.v)}${e.b.nack?'，NACK':''}）`};
+
+function toCfg(pat){
+  return {expression:exprText(pat),pattern:pat.map(el=>{const o={type:el.t};
+    if(el.t==='B')Object.assign(o,{value:hx(el.v),mask:hx(el.m),bits:bitStr(el.v,el.m),ack:ACKW[el.ack]});
+    else if(el.t==='any')Object.assign(o,{count:el.n,ack:ACKW[el.ack]});
+    else if(el.t==='cmp'){Object.assign(o,{bytes:el.len,op:el.op,format:el.fmt,value:el.val,signed:el.signed,endian:el.be?'big':'little',ack:ACKW[el.ack]});if(el.op==='in')o.value2=el.val2}
+    else if(el.t==='or')Object.assign(o,{format:el.fmt,alternatives:el.alts.split('|'),ack:ACKW[el.ack]});
+    return o})};
+}
+
+// I2C structure: data only between S/Sr and P; Sr only inside a transaction; S only when idle.
+function structErr(pat){
+  let st='idle';
+  for(let i=0;i<pat.length;i++){const t=pat[i].t,n=`第 ${i+1} 项`;
+    if(t==='S'){if(st!=='idle')return `${n}：事务中途再次起始请用 Sr`;st='start'}
+    else if(t==='Sr'){if(st==='idle')return `${n}：Sr 必须在 S 之后`;if(st==='start')return `${n}：Sr 不能紧跟起始`;st='start'}
+    else if(t==='P'){if(st==='idle')return `${n}：P 之前缺少 S`;if(st==='start')return `${n}：起始之后至少要有一个字节`;st='idle'}
+    else{if(st==='idle')return `${n}：数据之前缺少 S 或 Sr`;st='data'}
+  }
+  return null;
+}
+
+// START type follows position: idle -> S, inside a transaction -> Sr; back-to-back starts collapse into one.
+const isStart=t=>t==='S'||t==='Sr';
+function normStarts(pat){
+  const notes=[];let st='idle';
+  for(let i=0;i<pat.length;i++){const t=pat[i].t;
+    if(isStart(t)){
+      if(st==='start'){pat.splice(i,1);i--;notes.push('两个起始之间没有字节，已合并为一个');continue}
+      const want=st==='idle'?'S':'Sr';if(t!==want){pat[i].t=want;notes.push(`第 ${i+1} 项 ${t} 已改为 ${want}`)}
+      st='start'}
+    else if(t==='P')st='idle';
+    else st='data';
+  }
+  return notes;
+}
+const CW=28,SW=32,H=122,G={idx:16,dh:34,dl:72,ch:39,cl:67,bt:88,bb:112};
+// I2C timing. Bit cell at X (CW px): SCL rises at X+RISE and falls at X+FALL (SCL slants 2*SLC wide), so the
+// SCL low window before a bit runs X+FALL-CW .. X+RISE and its centre is lowMid(X). Every SDA slant (2*SL wide) is
+// centred on that point: its midpoint sits at mid-height on lowMid, so tSU;DAT == tHD;DAT, and a rising and a
+// falling slant on the same boundary cross symmetrically like an eye diagram (used for don't care, 0xAA over 0x55).
+// START/Sr/STOP slants are centred on the flat SCL high segment. No bit grid: SCL drawn inside SDA marks each bit. Checked by /tmp/timing.js.
+const SL=3,SLC=1.5,RISE=11,FALL=25;
+const yS=l=>l?G.dh:G.dl,yC=l=>l?G.ch:G.cl;
+const xFor=C=>C;
+const lowMid=X=>X+(FALL-CW+RISE)/2;
+const ackS=a=>a==='a'?0:a==='n'?1:'x';
+const rails=s=>s==='x'?[0,1]:[s];
+
+function layout(pat){
+  const items=[];let x=8;
+  pat.forEach((el,i)=>{
+    if(isCond(el.t)){items.push({i,el,x,w:SW});x+=SW;return}
+    const addr=el.t==='B'&&i>0&&(pat[i-1].t==='S'||pat[i-1].t==='Sr'),gap=el.t==='any'&&el.n!==1;
+    const L=el.t==='cmp'?el.len:el.t==='or'?orLen(el):1,bytes=[];
+    for(let j=0;j<L;j++)bytes.push({ack:ackS(el.ack),bits:el.t==='B'?Array.from({length:8},(_,k)=>(el.m>>(7-k))&1?(el.v>>(7-k))&1:'x'):Array(8).fill('x')});
+    const w=L*9*CW;items.push({i,el,x,w,bytes,addr,gap});x+=w;
+  });
+  return {items,W:x+10};
+}
+
+function trace(items){
+  const TC=[],BND=[],CON=[],CELLS=[];let sd=1,sc=1;
+  const setC=(X,l)=>{if(l!==sc){TC.push([X,sc,l]);sc=l}};
+  const setS=(C,l,yl,force)=>{if(l===sd&&!(force&&l==='x'))return null;const b={C,p:sd,n:l,yl};BND.push(b);sd=l;return b};
+  for(const it of items){const {x,w}=it,t=it.el.t;
+    if(isCond(t)){const e=x+w-(CW-FALL);
+      if(t==='S'&&sc===1&&sd===1){CON.push(setS((x+e-SLC)/2,0,G.ch));setC(e,0)}
+      else if(t!=='P'){setS(lowMid(x),1,G.cl);setC(x+RISE,1);CON.push(setS((x+RISE+e)/2,0,G.ch));setC(e,0)}
+      else{setS(lowMid(x),0,G.cl);setC(x+RISE,1);CON.push(setS((x+RISE+SLC+x+w)/2,1,G.ch))}
+      continue}
+    it.bytes.forEach((b,j)=>{const bx=x+j*9*CW;
+      for(let k=0;k<9;k++){const X=bx+k*CW,s=k<8?b.bits[k]:b.ack;
+        setS(lowMid(X),s,G.cl,true);setC(X+RISE,1);setC(X+FALL,0);CELLS.push({X,s,k,it,j})}});
+  }
+  return {TC,BND,CON:CON.filter(Boolean),CELLS,sd,sc};
+}
+// SDA drawn as rails: a known level uses one rail; don't care (x) is 0xAA overlaid on 0x55: both rails at once,
+// flipping at every x->x bit boundary so neighbouring don't-care bits meet in a symmetric X; the eye between is hatched.
+function sdaLines(BND,W){
+  const L=[],open={1:0};
+  for(const b of BND){const P=rails(b.p),N=rails(b.n);
+    const both=P.length===2&&N.length===2;
+    for(const r of [0,1]){const iP=P.includes(r),iN=N.includes(r);
+      if(iP&&(!iN||both)){L.push([open[r],yS(r),xFor(b.C,r,both?1-r:N[0],b.yl)-SL,yS(r)]);delete open[r]}
+      if(iN&&(!iP||both))open[r]=xFor(b.C,both?1-r:P[0],r,b.yl)+SL}
+    for(const a of P)for(const c of N)if(a!==c){const X=xFor(b.C,a,c,b.yl);L.push([X-SL,yS(a),X+SL,yS(c)])}
+  }
+  for(const r of [0,1])if(open[r]!==undefined)L.push([open[r],yS(r),W,yS(r)]);
+  return L;
+}
+
+function hitAt(items,X,Y){
+  const it=items.find(t=>X>=t.x&&X<t.x+t.w);if(!it)return null;
+  return {it,ack:!!it.bytes&&(X-it.x)%(9*CW)>=8*CW&&Y>=G.dh-8&&Y<=G.bb};
+}
+function pal(){const o={};for(const s of document.getElementById('pal').children)o[s.dataset.k]=getComputedStyle(s).color;return o}
+
+function draw(cv,lay,sel,hov,res,F){
+  if(!cv||!lay)return;
+  const {items,W}=lay,P=pal(),dpr=window.devicePixelRatio||1;
+  cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);cv.style.width=W+'px';cv.style.height=H+'px';
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+  const M='13px "JetBrains Mono",ui-monospace,monospace',MB='700 13px "JetBrains Mono",ui-monospace,monospace',mid=(G.bt+G.bb)/2+5,lm=(G.dh+G.dl)/2;
+  const box=(x,y,w,h,r)=>{g.beginPath();g.roundRect?g.roundRect(x,y,w,h,r):g.rect(x,y,w,h)};
+  const hexa=(x0,x1,s)=>{const m=(G.bt+G.bb)/2;g.beginPath();g.moveTo(x0+s,G.bt);g.lineTo(x1-s,G.bt);g.lineTo(x1,m);g.lineTo(x1-s,G.bb);g.lineTo(x0+s,G.bb);g.lineTo(x0,m);g.closePath()};
+  const fit=(s,w)=>{if(g.measureText(s).width<=w)return s;while(s.length>1&&g.measureText(s+'…').width>w)s=s.slice(0,-1);return s+'…'};
+  const {TC,BND,CON,CELLS,sc}=trace(items),inSel=i=>sel&&i>=sel[0]&&i<=sel[1];
+  g.textAlign='center';
+
+  if(hov!=null&&items[hov]&&!inSel(hov)){const it=items[hov];g.fillStyle=P.ink;g.globalAlpha=.05;g.fillRect(it.x,0,it.w,H);g.globalAlpha=1}
+  if(sel&&items[sel[0]]&&items[sel[1]]){const x0=items[sel[0]].x,x1=items[sel[1]].x+items[sel[1]].w;box(x0+1,1,x1-x0-2,H-2,6);g.fillStyle=P.sel;g.globalAlpha=.1;g.fill();g.globalAlpha=.85;g.strokeStyle=P.sel;g.lineWidth=1.5;g.stroke();g.globalAlpha=1}
+
+  const hp=document.createElement('canvas');hp.width=hp.height=8;{const k=hp.getContext('2d');k.strokeStyle=P.one;k.lineWidth=3;k.beginPath();k.moveTo(-2,10);k.lineTo(10,-2);k.moveTo(-2,2);k.lineTo(2,-2);k.moveTo(6,10);k.lineTo(10,6);k.stroke()}
+  const hatch=g.createPattern(hp,'repeat');
+  for(const c of CELLS){if(c.s!==1)continue;g.fillStyle=P.one;g.fillRect(lowMid(c.X),G.dh,CW,G.dl-G.dh)}
+  BND.forEach((b,i)=>{if(b.n!=='x')return;const b1=BND[i+1],n1=b1?b1.n:'x',C0=b.C,C1=b1?b1.C:W+SL;
+    const tl=b.p===1?C0-SL:C0+SL,bl=b.p===0?C0-SL:C0+SL,tr=n1===1?C1+SL:C1-SL,br=n1===0?C1+SL:C1-SL;
+    g.beginPath();g.moveTo(tl,G.dh);g.lineTo(tr,G.dh);if(b1&&n1==='x')g.lineTo(C1,lm);g.lineTo(br,G.dl);g.lineTo(bl,G.dl);if(b.p==='x')g.lineTo(C0,lm);
+    g.closePath();g.fillStyle=hatch;g.fill()});
+
+  g.lineJoin='round';g.beginPath();g.moveTo(0,yC(1));for(const [X,a,b] of TC){g.lineTo(X-SLC,yC(a));g.lineTo(X+SLC,yC(b))}g.lineTo(W,yC(sc));
+  g.strokeStyle=P.scl;g.lineWidth=1;g.stroke();
+  g.beginPath();for(const [a,b,c,d] of sdaLines(BND,W)){g.moveTo(a,b);g.lineTo(c,d)}g.strokeStyle=P.ink;g.lineWidth=1.25;g.lineCap='round';g.stroke();g.lineCap='butt';
+  g.fillStyle=P.red;for(const b of CON){g.beginPath();g.arc(xFor(b.C,b.p,b.n,b.yl),lm,3.5,0,7);g.fill()}
+
+  for(const c of CELLS){if(c.it.gap&&c.k<8)continue;
+    const ch=c.s==='x'?'x':String(c.s);g.font=c.k===8||c.s!=='x'?MB:M;
+    g.fillStyle=c.k===8?(c.s===0?P.ok:c.s===1?P.red:P.mu):c.s==='x'?P.mu:P.ink;g.fillText(ch,c.X+(RISE+FALL)/2,lm+5)}
+
+  const spanTxt=i=>{const s=res&&res.ok&&res.spans[i];if(!s||!F)return '';const bs=F.ev.slice(s[0],s[1]).filter(e=>e.t==='B').map(e=>e.b.i);
+    return !bs.length?'0 字节':bs.length===1?`#${bs[0]}`:`#${bs[0]}–#${bs[bs.length-1]}`};
+  for(const it of items){const {x,w,el,i}=it,t=el.t,s=inSel(i);
+    if(isCond(t)){g.font=MB;g.fillStyle=P.ink;g.fillText(t,x+w/2,mid);continue}
+    if(it.gap){const gx=x+3*CW,gw=3*CW;g.fillStyle=P.pn;g.fillRect(gx,G.dh-7,gw,G.dl-G.dh+14);
+      g.save();g.beginPath();g.rect(gx,G.dh-7,gw,G.dl-G.dh+14);g.clip();g.strokeStyle=P.ln;g.lineWidth=2;g.beginPath();
+      for(const X0 of [gx,gx+gw-12])for(let y=G.dh-30;y<G.dl+14;y+=7){g.moveTo(X0,y+12);g.lineTo(X0+12,y)}g.stroke();g.restore();
+      g.setLineDash([4,3]);g.strokeStyle=P.mu;g.lineWidth=1;g.strokeRect(gx+.5,G.dh-6.5,gw-1,G.dl-G.dh+13);g.setLineDash([]);
+      g.font=MB;g.fillStyle=P.ink;g.fillText('×'+el.n,gx+gw/2,lm+5)}
+    const ex=t==='B'?x+8*CW:x+w-CW;
+    hexa(x+1,ex-1,7);g.fillStyle=it.addr?P.ink:t==='B'&&el.m===255?P.pn:P.tint;g.fill();
+    if(t==='any')g.setLineDash([5,3]);g.strokeStyle=s?P.sel:P.ink;g.lineWidth=s?2:1.2;g.stroke();g.setLineDash([]);
+    g.font=MB;g.fillStyle=it.addr?P.pn:P.ink;g.fillText(fit(dataText(el,it.addr),ex-x-20),(x+ex)/2,mid);
+    const ab=x+w-CW;hexa(ab+1,ab+CW-1,4);g.fillStyle=el.ack==='a'?P.ok:el.ack==='n'?P.red:P.mu;g.fill();
+    g.fillStyle='#fff';g.fillText(el.ack==='a'?'A':el.ack==='n'?'N':'*',ab+CW/2,mid);
+    g.textAlign='left';g.font=M;g.fillStyle=P.mu;
+    const kind=it.addr?'地址':t==='B'?(el.m===255?'':'位模式'):t==='any'?'任意':t==='cmp'?'比较':'或';
+    const fail=res&&!res.ok&&res.fail.pi===i,st=fail?'✗ 不匹配':spanTxt(i);
+    g.fillText(kind,x+5,G.idx);
+    if(st){const kx=x+5+(kind?g.measureText(kind).width+8:0);g.fillStyle=fail?P.red:P.ok;g.font=fail?MB:M;g.fillText(st,kx,G.idx)}
+    g.textAlign='center';
+  }
+  if(res&&!res.ok&&res.fail.pi>=items.length&&items.length){const it=items[items.length-1];g.textAlign='right';g.font=MB;g.fillStyle=P.red;g.fillText('✗ 帧有多余内容',it.x+it.w,G.idx);g.textAlign='center'}
+}
+
+function waveJSON(items){
+  const A=[],B=[],D=[],lab=[],add=(a,b,d)=>{A.push(a);B.push(b);D.push(d)},c=s=>s==='x'?'x':String(s);
+  const ack=(it,s,last)=>{const d=!last?'.':it.el.ack==='a'?'5':it.el.ack==='n'?'4':'x';add('0',c(s),d);add('1',c(s),'.');if(last&&it.el.ack!=='x')lab.push(it.el.ack==='a'?'A':'N')};
+  for(const it of items){const t=it.el.t;
+    if(t==='S'){add('1','1','z');add('1','0','.')}
+    else if(t==='Sr'){add('0','1','z');add('1','1','.');add('1','0','.')}
+    else if(t==='P'){add('0','0','z');add('1','0','.');add('1','1','.')}
+    else if(it.gap){add('0','x','=');add('1','x','.');lab.push(dataText(it.el));add('|','|','|');ack(it,it.bytes[0].ack,true)}
+    else{lab.push(dataText(it.el,it.addr));it.bytes.forEach((b,j)=>{
+      for(let k=0;k<8;k++){add('0',c(b.bits[k]),k||j?'.':it.addr?'3':'=');add('1',c(b.bits[k]),'.')}
+      ack(it,b.ack,j===it.bytes.length-1)})}
+  }
+  const zip=a=>{let o='',p=null;for(const ch of a){if(ch==='|'||ch==='.'){o+=ch;continue}o+=ch===p&&!'=345'.includes(ch)?'.':ch;p=ch}return o};
+  return {signal:[{name:'SCL',wave:zip(A)},{name:'SDA',wave:zip(B)},{name:'DATA',wave:zip(D),data:lab}],config:{hscale:1}};
+}
+const {createApp,reactive,computed,ref,watch,watchEffect,nextTick,h}=Vue;
+const E=(t,p,...k)=>h(t,p||null,k.flat(9).filter(x=>x!=null&&x!==false&&x!==''));
+const sanitize=o=>{const t=o&&o.t;
+  if(isCond(t))return mkC(t);
+  const ack=['a','n','x'].includes(o.ack)?o.ack:'a';
+  if(t==='B')return mkB((+o.v)&255,(+o.m)&255,ack);
+  if(t==='any')return mkAny(o.n==='n'?'n':Math.max(1,Math.min(255,parseInt(o.n)||1)),ack);
+  if(t==='cmp')return mkCmp({len:+o.len||2,op:OPS[o.op]?o.op:'eq',fmt:['dec','hex','bin'].includes(o.fmt)?o.fmt:'dec',val:String(o.val??'0'),val2:String(o.val2??'0'),signed:!!o.signed,be:o.be!==false,ack});
+  if(t==='or')return mkOr(String(o.alts||''),o.fmt==='hex'?'hex':'ascii',ack);
+  throw new Error('无法识别的元素')};
+
+const App=d=>({setup(){
+  let start=DEFPAT();
+  if(d&&Array.isArray(d.pat)){try{const p=d.pat.map(sanitize);p.forEach(validate);normStarts(p);if(!structErr(p))start=p}catch(e){}}
+  const S=reactive({pat:start,sample:d&&d.sample||'eeprom',ftxt:d&&d.ftxt||SAMPLES.eeprom.txt});
+  const ui=reactive({sel:null,hov:null,pop:null,draft:S.ftxt,ferr:'',msg:'',wcp:'',cp:'',perr:''});
+  const fm=reactive({tab:'byte',fmt:'hex',val:'',anyN:'n',op:'in',cv:'-400',cv2:'1250',clen:2,csg:true,cbe:true,cfmt:'dec',orFmt:'ascii',orVal:'OK|ERR',ack:'a',qa:'0x50',qrw:'x'});
+  const tick=ref(0),hn=ref(0),fn=ref(0),cv=ref(null),scr=ref(null),popEl=ref(null),HIST=[],FUT=[];let CLIP=null,MT=0;
+  const F=computed(()=>{try{return parseFrame(S.ftxt)}catch(e){return parseFrame(SAMPLES.eeprom.txt)}});
+  const lay=computed(()=>{tick.value;return layout(S.pat)});
+  const res=computed(()=>matchFrame(S.pat,F.value));
+  watchEffect(()=>draw(cv.value,lay.value,ui.sel,ui.hov,res.value,F.value),{flush:'post'});
+  const flash=m=>{ui.msg=m;clearTimeout(MT);MT=setTimeout(()=>{ui.msg=''},4000)};
+
+  // history
+  const snap=()=>JSON.stringify({pat:S.pat,sel:ui.sel});
+  const commit=()=>{HIST.push(snap());if(HIST.length>100)HIST.shift();FUT.length=0;hn.value=HIST.length;fn.value=0};
+  const restore=s=>{const o=JSON.parse(s);S.pat=o.pat;ui.sel=o.sel;ui.pop=null};
+  const undo=()=>{if(!HIST.length)return;FUT.push(snap());restore(HIST.pop());hn.value=HIST.length;fn.value=FUT.length};
+  const redo=()=>{if(!FUT.length)return;HIST.push(snap());restore(FUT.pop());hn.value=HIST.length;fn.value=FUT.length};
+  const edit=(f,note)=>{const np=S.pat.map(e=>({...e})),r=f(np),notes=normStarts(np),er=structErr(np);
+    if(er){ui.perr=er;flash('未修改：'+er);return false}
+    commit();S.pat=np;if(r!==undefined)ui.sel=r&&np.length?[Math.min(r[0],np.length-1),Math.min(r[1],np.length-1)]:null;ui.perr='';
+    if(note)notes.unshift(note);if(notes.length)flash(notes.join('；'));return true};
+
+  // operations
+  const sel=()=>ui.sel?[ui.sel[0],ui.sel[1]]:null;
+  const toggleAck=i=>{if(isCond(S.pat[i].t))return;edit(p=>{p[i].ack={a:'n',n:'x',x:'a'}[p[i].ack]})};
+  const setAckSel=m=>{const s=sel();if(s)edit(p=>{for(let k=s[0];k<=s[1];k++)if(!isCond(p[k].t))p[k].ack=m})};
+  const setBit=k=>{const s=sel();if(!s)return;edit(p=>{const e=p[s[0]],b=1<<(7-k),st=e.m&b?(e.v&b?1:0):2,nx=(st+1)%3;
+    e.m=nx===2?e.m&~b:e.m|b;e.v=nx===1?e.v|b:e.v&~b})};
+  const del=()=>{const s=sel();if(s&&edit(p=>{p.splice(s[0],s[1]-s[0]+1);return null}))ui.pop=null};
+  const copy=()=>{const s=sel();if(!s)return;CLIP=S.pat.slice(s[0],s[1]+1).map(e=>({...e}));
+    try{navigator.clipboard.writeText(JSON.stringify({i2cPattern:CLIP})).catch(()=>{})}catch(_){}
+    flash(`已复制 ${CLIP.length} 项`)};
+  const cut=()=>{copy();del()};
+  const pasteEls=els=>{if(!els||!els.length)return;const s=sel(),n=S.pat.length,pos=s?s[1]+1:(n&&S.pat[n-1].t==='P'?n-1:n);
+    if(edit(p=>{p.splice(pos,0,...els.map(clone));return [pos,pos+els.length-1]})){flash(`已粘贴 ${els.length} 项`);openEdit()}};
+  const paste=()=>CLIP?pasteEls(CLIP):flash('剪贴板里没有匹配项，可先复制或用 Ctrl+V 粘贴复制过的 JSON');
+  const replaceSel=els=>{const s=sel();return edit(p=>{p.splice(s[0],s[1]-s[0]+1,...els);return [s[0],s[0]+els.length-1]})};
+  // A start inserted right before another start: the old one becomes Sr (normStarts) and an address placeholder
+  // (xxxxxxx0, write, ACK) goes between them, since S directly followed by Sr is not valid I2C.
+  const insertAt=(pos,els)=>{const last=els[els.length-1],nx=S.pat[pos],gap=last&&isStart(last.t)&&(!nx||nx.t==='P'||isStart(nx.t));
+    return edit(p=>{p.splice(pos,0,...els,...(gap?[mkB(0,1,'a')]:[]));return gap?[pos+els.length,pos+els.length]:[pos,pos+els.length-1]},
+      gap?'已在起始之后插入地址占位字节 xxxxxxx0，可直接填写地址':'')};
+
+  // floating menu: form -> elements
+  const build=()=>{const ack=fm.ack;
+    if(fm.tab==='byte')return fm.fmt==='int'?encodeInts(fm.val).map(v=>mkB(v,255,ack)):parsePat(fm.fmt,fm.val).map(q=>mkB(q.v,q.m,ack));
+    let e;
+    if(fm.tab==='any'){const t=String(fm.anyN).trim().toLowerCase();e=mkAny(t==='n'||t==='*'?'n':/^\d+$/.test(t)?+t:NaN,ack)}
+    else if(fm.tab==='cmp')e=mkCmp({len:+fm.clen,op:fm.op,fmt:fm.cfmt,val:fm.cv,val2:fm.cv2,signed:fm.csg,be:fm.cbe,ack});
+    else e=mkOr(fm.orVal,fm.orFmt,ack);
+    validate(e);return [e]};
+  const put=els=>{if(!els)return;const ins=ui.pop&&ui.pop.mode==='insert';if(ins?insertAt(ui.pop.pos,els):replaceSel(els))openEdit()};
+  const applyForm=()=>{try{put(build())}catch(e){ui.perr=e.message}};
+  const QK=[
+    ['起始（S / Sr 自动）',()=>[mkC('S')]],['停止 P',()=>[mkC('P')]],
+    ['任意 ×n',()=>[mkAny('n','a')]],['任意 1 字节 NACK',()=>[mkAny(1,'n')]],['CR LF',()=>[mkB(13),mkB(10)]],
+    ['s16 区间',()=>[mkCmp({len:2,op:'in',signed:true,val:'-400',val2:'1250'})]],['或：OK | ERR',()=>[mkOr('OK|ERR')]],
+    ['ASCII 字符串…',()=>{fm.tab='byte';fm.fmt='ascii';fm.val='';return null}],
+    ['从机地址',()=>{const t=fm.qa.trim().replace(/^0x/i,''),a=/^[0-9a-f]{1,2}$/i.test(t)?parseInt(t,16):-1;
+      if(a<0||a>127)throw new Error('7 位地址须在 0x00–0x7F');return [mkB(a<<1|(fm.qrw==='r'?1:0),fm.qrw==='x'?0xFE:0xFF,'a')]}]];
+  const quick=k=>{try{put(QK[k][1]())}catch(e){ui.perr=e.message}};
+
+  const openEdit=()=>{const s=sel();if(!s)return;const data=S.pat.slice(s[0],s[1]+1).filter(e=>!isCond(e.t));ui.perr='';
+    fm.ack=data[0]?data[0].ack:'a';
+    const nb=data.reduce((t,e)=>t+nBytes(e),0);if(nb>=1&&nb<=8)fm.clen=nb;
+    if(data.length&&data.every(e=>e.t==='B')){fm.tab='byte';
+      if(data.every(e=>e.m===255)){const pr=data.length>1&&data.every(e=>e.v>=32&&e.v<127&&e.v!==92);fm.fmt=pr?'ascii':'hex';fm.val=pr?String.fromCharCode(...data.map(e=>e.v)):data.map(e=>hx(e.v)).join(' ')}
+      else{fm.fmt='bin';fm.val=data.map(e=>bitStr(e.v,e.m)).join(' ')}}
+    else if(data.length===1&&data[0].t==='cmp'){const e=data[0];Object.assign(fm,{tab:'cmp',op:e.op,cv:e.val,cv2:e.val2,clen:e.len,csg:e.signed,cbe:e.be,cfmt:e.fmt})}
+    else if(data.length===1&&data[0].t==='or'){Object.assign(fm,{tab:'or',orFmt:data[0].fmt,orVal:data[0].alts})}
+    else{fm.tab='any';fm.anyN=data.some(e=>e.t==='any'&&e.n==='n')||!nb?'n':String(nb)}
+    ui.pop={mode:'edit'}};
+  const openInsert=pos=>{ui.perr='';fm.tab='quick';fm.ack='a';ui.pop={mode:'insert',pos}};
+
+  // positioning with Floating UI (virtual reference built from canvas coordinates)
+  const vref=()=>({contextElement:cv.value,getBoundingClientRect(){
+    const r=cv.value.getBoundingClientRect(),sr=scr.value.getBoundingClientRect(),its=lay.value.items,p=ui.pop;let x0,x1;
+    if(p&&p.mode==='insert'){const L=its[its.length-1];x0=x1=p.pos<its.length?its[p.pos].x:L?L.x+L.w:8}
+    else{const s=ui.sel;if(!s||!its[s[0]]||!its[s[1]])return r;x0=its[s[0]].x;x1=its[s[1]].x+its[s[1]].w}
+    const L=Math.min(Math.max(r.left+x0,sr.left),sr.right),R=Math.max(Math.min(r.left+x1,sr.right),L);
+    return new DOMRect(L,r.top+G.dh-8,R-L,G.bb-G.dh+8)}});
+  let stopAU=null;
+  const place=()=>{const el=popEl.value;if(!el||!ui.pop||!cv.value)return;const ref=vref(),FU=window.FloatingUIDOM;
+    if(FU)FU.computePosition(ref,el,{strategy:'fixed',placement:'bottom',middleware:[FU.offset(10),FU.flip({padding:8}),FU.shift({padding:8})]}).then(({x,y})=>{el.style.left=x+'px';el.style.top=y+'px'});
+    else{const r=ref.getBoundingClientRect();el.style.left=Math.max(8,Math.min(innerWidth-el.offsetWidth-8,r.left+r.width/2-el.offsetWidth/2))+'px';el.style.top=Math.min(r.bottom+10,innerHeight-el.offsetHeight-8)+'px'}};
+  watch(()=>[ui.pop,ui.sel,lay.value,popEl.value],async()=>{await nextTick();if(stopAU){stopAU();stopAU=null}
+    if(!ui.pop||!popEl.value||!cv.value)return;const FU=window.FloatingUIDOM;
+    if(FU)stopAU=FU.autoUpdate(vref(),popEl.value,place);else place()},{flush:'post'});
+
+  // canvas: click ACK cell to cycle, drag to select (auto-scroll near the edges), hover for + buttons
+  let D=null,RAF=0,lastX=0;
+  const cx=e=>e.clientX-cv.value.getBoundingClientRect().left,cy=e=>e.clientY-cv.value.getBoundingClientRect().top;
+  const idxAtX=X=>{const its=lay.value.items;if(!its.length)return null;if(X<its[0].x)return 0;const k=its.findIndex(t=>X>=t.x&&X<t.x+t.w);return k<0?its.length-1:k};
+  const selTo=i=>{ui.sel=[Math.min(D.a,i),Math.max(D.a,i)]};
+  const auto=()=>{if(!D)return;const s=scr.value,r=s.getBoundingClientRect(),ed=48;let v=0;
+    if(lastX<r.left+ed)v=-Math.ceil((r.left+ed-lastX)/3);else if(lastX>r.right-ed)v=Math.ceil((lastX-r.right+ed)/3);
+    if(v&&D.moved&&!D.ack){s.scrollLeft+=v;const i=idxAtX(lastX-cv.value.getBoundingClientRect().left);if(i!=null)selTo(i)}
+    RAF=requestAnimationFrame(auto)};
+  const down=e=>{if(e.button)return;const hit=hitAt(lay.value.items,cx(e),cy(e));
+    if(!hit){ui.sel=null;ui.pop=null;return}
+    D={a:hit.it.i,x0:e.clientX,moved:false,ack:hit.ack,pt:e.pointerType};lastX=e.clientX;
+    if(e.pointerType!=='mouse')return;
+    e.preventDefault();cv.value.focus({preventScroll:true});try{cv.value.setPointerCapture(e.pointerId)}catch(_){}
+    if(!hit.ack){ui.pop=null;if(e.shiftKey&&ui.sel){D.a=ui.sel[0];selTo(hit.it.i)}else ui.sel=[D.a,D.a]}
+    RAF=requestAnimationFrame(auto)};
+  const move=e=>{const X=cx(e);
+    if(D){lastX=e.clientX;if(Math.abs(e.clientX-D.x0)>4)D.moved=true;
+      if(D.pt==='mouse'&&D.moved){if(D.ack){D.ack=false;ui.pop=null;ui.sel=[D.a,D.a]}const i=idxAtX(X);if(i!=null)selTo(i)}return}
+    const hit=hitAt(lay.value.items,X,cy(e)),i=hit?hit.it.i:null;if(i!==ui.hov)ui.hov=i};
+  const up=()=>{if(!D)return;cancelAnimationFrame(RAF);const d=D;D=null;
+    if(!d.moved&&d.ack){toggleAck(d.a);return}
+    if(d.pt!=='mouse'){if(d.moved)return;ui.sel=[d.a,d.a];ui.hov=d.a}
+    openEdit()};
+  const cancel=()=>{if(D){cancelAnimationFrame(RAF);D=null}};
+  const moveSel=(dx,ext)=>{const n=S.pat.length;if(!n)return;let s=sel()||[0,0];
+    if(ext)s[1]=Math.max(s[0],Math.min(n-1,s[1]+dx));else{const a=Math.max(0,Math.min(n-1,s[0]+dx));s=[a,a]}
+    ui.sel=s;openEdit();const it=lay.value.items[s[1]],sc=scr.value;if(it&&sc&&(it.x<sc.scrollLeft||it.x+it.w>sc.scrollLeft+sc.clientWidth))sc.scrollLeft=it.x-40};
+
+  addEventListener('pointerdown',e=>{if(!ui.pop)return;const t=e.target;if(popEl.value&&popEl.value.contains(t)||t===cv.value||t.closest&&t.closest('.plus'))return;ui.pop=null});
+  addEventListener('keydown',e=>{const t=e.target,typing=/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName),k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
+    if(e.key==='Escape'){if(ui.pop)ui.pop=null;else ui.sel=null;return}
+    if(typing)return;
+    if(mod&&k==='z'){e.preventDefault();e.shiftKey?redo():undo()}
+    else if(mod&&k==='y'){e.preventDefault();redo()}
+    else if(mod&&k==='c'&&ui.sel){e.preventDefault();copy()}
+    else if(mod&&k==='x'&&ui.sel){e.preventDefault();cut()}
+    else if(mod&&k==='v'&&CLIP){e.preventDefault();paste()}
+    else if((e.key==='Delete'||e.key==='Backspace')&&ui.sel){e.preventDefault();del()}
+    else if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&(t===cv.value||ui.sel)){e.preventDefault();moveSel(e.key==='ArrowLeft'?-1:1,e.shiftKey)}});
+  addEventListener('paste',e=>{if(/^(INPUT|TEXTAREA)$/.test(e.target.tagName))return;
+    try{const o=JSON.parse(e.clipboardData.getData('text'));if(Array.isArray(o.i2cPattern)){e.preventDefault();const els=o.i2cPattern.map(sanitize);els.forEach(validate);pasteEls(els)}}catch(_){}});
+
+  const pick=k=>{S.sample=k;if(SAMPLES[k]){S.ftxt=SAMPLES[k].txt;ui.draft=S.ftxt;ui.ferr=''}};
+  const applyFrame=()=>{try{parseFrame(ui.draft);S.ftxt=ui.draft;S.sample='custom';ui.ferr=''}catch(e){ui.ferr=e.message}};
+  const copyText=async(t,k)=>{try{await navigator.clipboard.writeText(t);ui[k]='已复制'}catch(e){ui[k]='剪贴板不可用，请手动选择文本'}};
+
+  window.claude?.hot?.snapshot(()=>JSON.parse(JSON.stringify({pat:S.pat,sample:S.sample,ftxt:S.ftxt})));
+  document.fonts?.ready.then(()=>tick.value++);
+  new MutationObserver(()=>tick.value++).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>tick.value++)}catch(_){}
+  const seg=(opts,cur,set,lab)=>E('div',{class:'seg',role:'group','aria-label':lab},opts.map(([v,t])=>E('button',{type:'button','aria-pressed':String(v===cur),onClick:()=>set(v)},t)));
+  const btn=(t,f,dis,extra)=>E('button',Object.assign({class:'btn',type:'button',disabled:!!dis,onClick:f},extra),t);
+
+  const toolbar=()=>{const r=res.value;
+    return E('section',{class:'band',style:'padding-top:6px'},E('div',{class:'wrap tbw'},
+      E('div',{class:'src'},btn('撤销',undo,!hn.value,{title:'Ctrl+Z'}),btn('重做',redo,!fn.value,{title:'Ctrl+Shift+Z / Ctrl+Y'}),
+        btn('复制',copy,!ui.sel,{title:'Ctrl+C'}),btn('剪切',cut,!ui.sel,{title:'Ctrl+X'}),btn('粘贴',paste,false,{title:'Ctrl+V，粘贴到所选之后'}),
+        btn('删除',del,!ui.sel,{title:'Delete'}),ui.msg&&E('span',{class:'meta',role:'status'},ui.msg)),
+      E('div',{class:'verdict'},E('div',{id:'vd',class:r.ok?'':'no'},r.ok?'匹配':'不匹配'),
+        E('div',{class:'meta'},'测试帧：'+(SAMPLES[S.sample]?SAMPLES[S.sample].name:'自定义帧')))))};
+
+  const labels=()=>h('svg',{class:'lab',width:52,height:H,viewBox:`0 0 52 ${H}`,'aria-hidden':'true'},
+    [['SDA',(G.dh+G.dl)/2-2,1],['SCL',(G.dh+G.dl)/2+14,.5],['数据',(G.bt+G.bb)/2+5,1]].map(([t,y,o])=>h('text',{x:8,y,'fill-opacity':o},t)));
+  const pluses=()=>{const its=lay.value.items,i=ui.hov;if(i==null||!its[i]||ui.pop)return null;const it=its[i],y=(G.bt+G.bb)/2;
+    return [[i,it.x,'之前'],[i+1,it.x+it.w,'之后']].map(([pos,x,w])=>E('button',{class:'plus',type:'button',key:'p'+pos+w,style:{left:x+'px',top:y+'px'},
+      'aria-label':`在第 ${i+1} 项${w}插入`,title:`在此${w}插入`,onClick:()=>openInsert(pos)},'+'))};
+  const wave=()=>{const its=lay.value.items,nb=S.pat.filter(e=>!isCond(e.t)).length;
+    return E('section',{class:'band',style:'padding-top:0'},E('div',{class:'wrap panel wv'},
+      E('div',{class:'wvh'},E('h2',null,'匹配模板'),E('span',{class:'meta'},`${S.pat.length} 项 · ${nb} 个数据项`),
+        btn('复制 WaveJSON',()=>copyText(JSON.stringify(waveJSON(its)),'wcp')),ui.wcp&&E('span',{class:'meta'},ui.wcp)),
+      E('div',{class:'wvb'},labels(),E('div',{class:'scr',ref:scr},E('div',{class:'scrin',onPointerleave:()=>{if(!D)ui.hov=null}},
+        E('canvas',{ref:cv,id:'cv',tabindex:0,role:'img','aria-label':`I2C 匹配模板波形，表达式 ${exprText(S.pat)}。方向键选择，Shift 加方向键扩展，Delete 删除`,
+          onPointerdown:down,onPointermove:move,onPointerup:up,onPointercancel:cancel}),pluses()))),
+      E('div',{class:'expr'},E('b',null,'表达式'),exprText(S.pat)),
+      E('div',{class:'wvf meta'},'点 ACK 位在 ACK / NACK / 任意之间切换 · 拖选字节编辑，拖到边缘自动滚动 · 悬停字节两侧的 + 插入 · 斜纹眼图（0xAA 叠 0x55，对称交叉）表示 don\'t care · Ctrl+C / X / V / Z / Y')))};
+
+  const test=()=>{const r=res.value,Fv=F.value;
+    let detail;
+    if(r.ok)detail=E('div',{class:'chips'},S.pat.map((el,i)=>{if(isCond(el.t)||el.t==='B')return null;const s=r.spans[i],bs=Fv.ev.slice(s[0],s[1]).filter(e=>e.t==='B').map(e=>e.b.i);
+      return E('span',{class:'chip',key:el.id},`${dataText(el)} → ${bs.length?(bs.length>1?`#${bs[0]}–#${bs[bs.length-1]}`:'#'+bs[0]):'0 字节'}`)}));
+    else{const f=r.fail,el=S.pat[f.pi];
+      detail=E('p',{style:'margin:0'},el?`第 ${f.pi+1} 项「${dataText(el)}${isCond(el.t)?'':' · '+ACKW[el.ack].toUpperCase()}」在帧的 ${tokDesc(Fv,f.fi)} 处对不上，这是能走到的最远位置。`:`模板已全部匹配完，但帧在 ${tokDesc(Fv,f.fi)} 还有内容。`)}
+    return E('section',{class:'band',style:'padding-top:0'},E('div',{class:'wrap tst'},
+      E('div',{class:'panel'},E('div',{class:'lh'},E('h2',null,'测试帧'),
+          E('select',{'aria-label':'示例帧',onChange:e=>pick(e.target.value)},Object.entries(SAMPLES).map(([k,s])=>E('option',{value:k,selected:S.sample===k},s.name)),E('option',{value:'custom',selected:S.sample==='custom'},'自定义帧'))),
+        E('textarea',{id:'ftxt',value:ui.draft,spellcheck:false,'aria-label':'测试帧字节',onInput:e=>{ui.draft=e.target.value}}),
+        E('div',{class:'src',style:'margin-top:8px'},btn('应用',applyFrame,false,{class:'btn pri'}),E('span',{class:'meta'},'S 起始 · Sr 重复起始 · P 停止 · 十六进制字节，后加 ! 表示 NACK')),
+        ui.ferr&&E('div',{class:'err'},ui.ferr)),
+      E('div',{class:'panel res'},E('div',{class:'big',style:{color:r.ok?'var(--ok)':'var(--red)'}},r.ok?'✓ 模板与测试帧匹配':'✗ 模板与测试帧不匹配'),detail,
+        E('div',{class:'meta'},'整帧锚定匹配：模板要从帧头一直对到帧尾；任意 ×n 可为 0 字节。'))))};
+
+  const out=()=>{const j=JSON.stringify(toCfg(S.pat),null,2);
+    return E('section',{class:'band',style:'padding-top:0'},E('div',{class:'wrap'},
+      E('div',{class:'lh'},E('h2',null,'配置输出'),ui.cp&&E('span',{class:'meta'},ui.cp),btn('复制 JSON',()=>copyText(j,'cp'))),E('pre',{id:'json'},j)))};
+  const TIPS={hex:'空格可省略；? 或 x 为任意半字节，如 4? 0D 0A',ascii:'逐字节生成；支持 \\r \\n \\t \\0 \\xHH',bin:'8 位一组，x 为任意位，如 10010xx1',int:'默认 u8；可混写 u16:0x1234 i8:-2 u32le:7 i16:-200'};
+  const pop=()=>{const p=ui.pop;if(!p)return null;const ins=p.mode==='insert',s=sel();
+    const data=!ins&&s?S.pat.slice(s[0],s[1]+1).filter(e=>!isCond(e.t)):[],one=!ins&&s&&s[0]===s[1]?S.pat[s[0]]:null;
+    const nb=data.reduce((t,e)=>t+nBytes(e),0),open=data.some(e=>e.t==='any'&&e.n==='n');
+    const title=ins?`在第 ${p.pos+1} 项${p.pos<S.pat.length?'之前':'（末尾）'}插入`:`已选 ${s[1]-s[0]+1} 项 · ${nb}${open?'+':''} 字节`;
+    const tabs=[...(ins?[['quick','快捷']]:[]),['byte','字节'],['any','任意'],['cmp','比较'],['or','或']];
+    let body;
+    if(fm.tab==='quick')body=E('div',{class:'row'},E('div',{class:'qk'},QK.map(([t],k)=>btn(t,()=>quick(k)))),
+      E('div',{class:'fl'},E('span',{class:'lb'},'从机地址'),E('input',{class:'inp',value:fm.qa,'aria-label':'7 位从机地址',onInput:e=>{fm.qa=e.target.value}}),
+        seg([['w','写'],['r','读'],['x','读/写']],fm.qrw,v=>{fm.qrw=v},'读写位')));
+    else if(fm.tab==='byte')body=E('div',{class:'row'},seg([['hex','十六进制'],['ascii','ASCII'],['bin','二进制'],['int','整数']],fm.fmt,v=>{fm.fmt=v},'字节格式'),
+      E('input',{class:'inp',id:'pv',value:fm.val,spellcheck:false,'aria-label':'字节序列',onInput:e=>{fm.val=e.target.value},onKeydown:e=>{if(e.key==='Enter')applyForm()}}),
+      E('span',{class:'meta'},TIPS[fm.fmt]));
+    else if(fm.tab==='any')body=E('div',{class:'row'},E('div',{class:'fl'},E('span',{class:'lb'},'字节数'),
+      E('input',{class:'inp',value:fm.anyN,'aria-label':'任意字节数',onInput:e=>{fm.anyN=e.target.value},onKeydown:e=>{if(e.key==='Enter')applyForm()}}),
+      btn('n 不限',()=>{fm.anyN='n'})),E('span',{class:'meta'},'填 1–255 的整数；n 表示长度不限（可为 0）。'));
+    else if(fm.tab==='cmp')body=E('div',{class:'row'},seg(Object.entries(OPS),fm.op,v=>{fm.op=v},'比较方式'),
+      E('div',{class:'fl'},E('input',{class:'inp',value:fm.cv,'aria-label':fm.op==='in'?'下限':'比较值',onInput:e=>{fm.cv=e.target.value}}),
+        fm.op==='in'&&E('span',null,'至'),fm.op==='in'&&E('input',{class:'inp',value:fm.cv2,'aria-label':'上限',onInput:e=>{fm.cv2=e.target.value}})),
+      E('div',{class:'fl'},E('span',{class:'lb'},'字节数'),E('select',{'aria-label':'字节数',onChange:e=>{fm.clen=+e.target.value}},[1,2,3,4,5,6,7,8].map(n=>E('option',{value:n,selected:+fm.clen===n},n))),
+        seg([[false,'无符号'],[true,'有符号']],fm.csg,v=>{fm.csg=v},'符号'),seg([[true,'大端'],[false,'小端']],fm.cbe,v=>{fm.cbe=v},'字节序')),
+      E('div',{class:'fl'},E('span',{class:'lb'},'值格式'),seg([['dec','十进制'],['hex','十六进制'],['bin','二进制']],fm.cfmt,v=>{fm.cfmt=v},'值格式')),
+      E('span',{class:'meta'},'有符号时十六进制/二进制按补码解释，如 s16 的 FF38 = -200。'));
+    else body=E('div',{class:'row'},seg([['ascii','ASCII'],['hex','十六进制']],fm.orFmt,v=>{fm.orFmt=v},'候选格式'),
+      E('input',{class:'inp',value:fm.orVal,spellcheck:false,'aria-label':'候选',onInput:e=>{fm.orVal=e.target.value},onKeydown:e=>{if(e.key==='Enter')applyForm()}}),
+      E('span',{class:'meta'},'用 | 分隔候选，如 OK|ERR 或 4F 4B|45 52；长度可以不同。'));
+    const bits=one&&one.t==='B'&&E('div',{class:'row'},E('span',{class:'lb'},`位模式 · 点一下在 0 / 1 / x 之间切换 · ${hx(one.v)}${one.m===255?'':' 掩码 '+hx(one.m)}`),
+      E('div',{class:'bits'},Array.from({length:8},(_,k)=>{const b=1<<(7-k),st=one.m&b?(one.v&b?1:0):'x';
+        return E('button',{type:'button',class:st==='x'?'bx':st?'b1':'b0','aria-label':`第 ${7-k} 位，当前 ${st}`,onClick:()=>setBit(k)},String(st))})));
+    return E('div',{class:'pop',ref:popEl,role:'dialog','aria-label':title},
+      E('div',{class:'hd'},E('h3',null,title),E('button',{class:'x',type:'button','aria-label':'关闭',onClick:()=>{ui.pop=null}},'×')),
+      bits,
+      fm.tab!=='quick'&&(ins||data.length>0)&&E('div',{class:'fl'},E('span',{class:'lb'},'应答'),seg(ACKS,fm.ack,v=>{fm.ack=v;if(!ins)setAckSel(v)},'应答')),
+      seg(tabs,fm.tab,v=>{fm.tab=v;ui.perr=''},'匹配类型'),
+      body,
+      E('div',{class:'fl'},fm.tab!=='quick'&&btn(ins?'插入':'替换所选',applyForm,false,{class:'btn pri'}),
+        !ins&&btn('复制',copy),!ins&&btn('删除',del)),
+      ui.perr&&E('div',{class:'err',role:'alert'},ui.perr))};
+
+  return ()=>[toolbar(),wave(),test(),out(),pop()];
+}});
+
+const boot=d=>{try{createApp(App(d||{})).mount('#app')}catch(e){document.getElementById('app').textContent='启动失败：'+e.message}};
+window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
+
+}
+</script>
+</body>
+</html>
