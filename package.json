@@ -1,12 +1,26 @@
 {
   "name": "i2c-match-editor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "I2C 读写数据匹配模板编辑器：WaveDrom 风格 canvas 波形 + Vue 3 + Floating UI，单文件页面",
+  "description": "I2C 读写数据匹配模板编辑器：WaveDrom 风格 canvas 波形 + Vue 3 (TS, <script setup>) + Floating UI",
   "type": "module",
   "scripts": {
-    "check": "node tools/timing-check.mjs && node tools/match-check.mjs",
-    "check:timing": "node tools/timing-check.mjs",
-    "check:match": "node tools/match-check.mjs"
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "type-check": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "check": "vue-tsc --noEmit && vitest run"
+  },
+  "dependencies": {
+    "@floating-ui/vue": "^2.0.2",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.4.3"
   }
 }

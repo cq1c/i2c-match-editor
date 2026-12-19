@@ -2,28 +2,66 @@
 
 用波形图形化地配置 I²C 事务的匹配条件。波形本身就是匹配模板：点 ACK 位切换应答，拖选字节设定值，悬停字节两侧的 `+` 插入新的匹配项，下方用测试帧实时检验，最后导出 JSON 配置。
 
-单文件页面，无需构建：Vue 3（render 函数，不依赖运行时模板编译）+ canvas 绘制的 WaveDrom 风格波形 + Floating UI 浮动菜单。
+Vue 3 + TypeScript（`<script setup>` 单文件组件）+ Vite；波形用 canvas 绘制（WaveDrom 风格），浮动菜单用 Floating UI。
+
+> 最初的单文件版本（一个 `index.html`，无需构建、可直接双击打开，含离线版）保留在 `source` 分支。
+
+## 开发
+
+需要 Node 22.12 及以上（Vite 8 / Vitest 5 的要求）。
+
+```bash
+npm install
+npm run dev          # 开发服务器
+npm run build        # 类型检查 + 构建到 dist/
+npm run preview      # 本地预览 dist/
+npm test             # 运行 tests/ 下的校验
+npm run check        # 类型检查 + 测试
+```
+
+`dist/` 已包含全部依赖，部署到任意静态服务器即可（`base: './'`，可放在子路径下）。字体从 Google Fonts 加载，断网时回退到系统字体。由于 ES 模块的限制，`dist/index.html` 不能用 `file://` 直接双击打开，需要经由 HTTP 访问。
 
 ## 目录
 
 ```
 i2c-match-editor/
-├─ index.html              在线版：Vue / Floating UI 从 jsDelivr 加载，字体走 Google Fonts
-├─ offline/
-│  ├─ index.html           离线版：依赖全部本地，断网可用（字体回退到系统字体）
-│  └─ vendor/              vue 3.4.21、@floating-ui/core 1.6.0、@floating-ui/dom 1.6.3 及其 MIT 许可证
-├─ tools/
-│  ├─ load-core.mjs        从 index.html 的内联脚本里取出与框架无关的核心代码
-│  ├─ timing-check.mjs     波形时序 / 几何校验
-│  └─ match-check.mjs      解析器与匹配引擎校验
-└─ package.json            npm run check 同时跑两个校验
+├─ index.html                 Vite 入口
+├─ src/
+│  ├─ main.ts                 创建并挂载应用
+│  ├─ App.vue                 页面骨架；创建编辑器状态并 provide 给子组件
+│  ├─ styles.css              全局主题变量与通用样式
+│  ├─ core/                   与框架、DOM 无关的核心逻辑
+│  │  ├─ types.ts             模板元素、测试帧、匹配结果的类型
+│  │  ├─ format.ts            十六进制 / 位串格式化、常量
+│  │  ├─ parse.ts             parseFrame、parsePat、parseNum、encodeInts
+│  │  ├─ model.ts             mkB/mkC/mkAny/mkCmp/mkOr、DEFPAT、validate、sanitize、dataText、exprText、toCfg、structErr、normStarts
+│  │  ├─ match.ts             matchFrame（锚定、回溯、记忆化）、cmpOk、tokDesc
+│  │  └─ samples.ts           示例测试帧
+│  ├─ waveform/               波形：布局、时序几何、canvas 绘制（不依赖 Vue）
+│  │  ├─ geometry.ts          CW / RISE / FALL / SL 等尺寸常量与坐标函数
+│  │  ├─ layout.ts            layout、hitAt、indexAtX
+│  │  ├─ timing.ts            trace（SCL/SDA 边沿）、sdaLines（高低轨线与 don't care）
+│  │  ├─ palette.ts           从 CSS 变量读取画布颜色
+│  │  ├─ draw.ts              drawWaveform（canvas 绘制）
+│  │  └─ wavejson.ts          WaveJSON 导出
+│  ├─ composables/
+│  │  ├─ useEditor.ts         编辑器状态与操作：撤销/重做、选择、剪贴板、浮动菜单表单、测试帧
+│  │  └─ useShortcuts.ts      全局快捷键与粘贴
+│  └─ components/
+│     ├─ AppToolbar.vue       撤销/重做/复制…按钮与匹配结论
+│     ├─ WaveformPanel.vue    波形画布、指针交互（点选、拖选、自动滚动、+ 插入）、表达式
+│     ├─ EditPopover.vue      浮动编辑菜单（Floating UI 定位）
+│     ├─ SegButtons.vue       分段按钮（泛型组件，v-model）
+│     ├─ TestFramePanel.vue   测试帧输入与匹配详情
+│     └─ ConfigOutput.vue     JSON 配置输出
+└─ tests/
+   ├─ match.test.ts           解析器、匹配引擎、结构规则、输出
+   └─ timing.test.ts          波形时序 / 几何校验
 ```
-
-两个页面的代码完全相同，只是依赖地址不同。改代码时改 `index.html`，再按下面的命令重新生成离线版。
 
 ## 使用
 
-直接用浏览器打开 `index.html`（需联网）或 `offline/index.html`（不需联网）。
+`npm run dev` 后在浏览器中打开终端给出的地址，或部署 `npm run build` 生成的 `dist/`。
 
 | 操作 | 效果 |
 |---|---|
@@ -112,40 +150,7 @@ S 1010000x (u16BE < 0x0100) *n ('ID=' | 'SN=') 'SN' *n 0D 0A·* P
 - 不画比特分割线。
 - 模板始终满足 I²C 结构：数据只能位于 S/Sr 与 P 之间；违反时本次编辑不生效并提示原因。
 
-`tools/timing-check.mjs` 对默认模板加 300 个随机合法模板逐条检查上面的规则：斜边之间无接触（最近 3.29 px）、居中、建立/保持对称、don't care 交叉在半高、轨线无悬空端点、每个位在 SCL 高电平中点的电平与设定一致。改动绘制代码后先跑一遍。
-
-## 校验
-
-需要 Node 18 及以上：
-
-```bash
-npm run check            # 两个校验一起跑
-node tools/timing-check.mjs [path/to/index.html]
-node tools/match-check.mjs  [path/to/index.html]
-```
-
-## 修改后重新生成离线版
-
-```bash
-sed -e 's#https://cdn.jsdelivr.net/npm/vue@3.4.21/dist/vue.global.prod.js#vendor/vue.global.prod.js#' \
-    -e 's#https://cdn.jsdelivr.net/npm/@floating-ui/core@1.6.0/dist/floating-ui.core.umd.min.js#vendor/floating-ui.core.umd.min.js#' \
-    -e 's#https://cdn.jsdelivr.net/npm/@floating-ui/dom@1.6.3/dist/floating-ui.dom.umd.min.js#vendor/floating-ui.dom.umd.min.js#' \
-    -e '/fonts.googleapis.com/d' index.html > offline/index.html
-```
-
-## 代码结构（index.html 内联脚本，自上而下）
-
-| 部分 | 主要函数 |
-|---|---|
-| 解析 | `parseFrame`（测试帧）、`parsePat`（十六进制/ASCII/二进制）、`parseNum`、`encodeInts` |
-| 数据模型 | `mkB` `mkC` `mkAny` `mkCmp` `mkOr`、`DEFPAT`、`validate`、`dataText`、`exprText`、`toCfg` |
-| 匹配引擎 | `matchFrame`（锚定、回溯、记忆化）、`cmpOk` |
-| 结构规则 | `structErr`、`normStarts`（S/Sr 自动、连续起始合并） |
-| 布局与时序 | `layout`、`trace`（SCL/SDA 边沿）、`sdaLines`（高低轨线与 don't care） |
-| 绘制 | `draw`（canvas）、`waveJSON`、`hitAt` |
-| 界面 | Vue `App`：撤销/重做、选择与拖动、ACK 切换、加号插入、Floating UI 定位、键盘与剪贴板、测试帧、输出 |
-
-`tools/load-core.mjs` 取的是 `const {createApp` 之前的部分，也就是不依赖 Vue 的核心代码；若要挪进自己的工程，这一段可以原样拆成一个 ES 模块。
+`tests/timing.test.ts` 对默认模板加 300 个随机合法模板逐条检查上面的规则：斜边之间无接触（最近 3.29 px）、居中、建立/保持对称、don't care 交叉在半高、轨线无悬空端点、每个位在 SCL 高电平中点的电平与设定一致。改动 `src/waveform/` 后先跑一遍 `npm test`。
 
 ## 已知限制
 

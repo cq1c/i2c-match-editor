@@ -1,0 +1,21 @@
+/* Global theme and shared building blocks; component-specific rules live in each .vue file's scoped style. */
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--pn:light-dark(#fff,#1f2428);--ink:light-dark(#0b0d0f,#eef1f3);--mu:light-dark(#56606b,#9aa4ad);--ln:light-dark(#c3cad1,#353c43);--red:#e8251a;--ok:light-dark(#137a3e,#46c47a);--scl:light-dark(#b8c0c8,#535d67);--tint:light-dark(#e9edf1,#2a3137);--one:light-dark(#d9e1e9,#323b44);--sel:#2563eb}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(14px,2.4vw,28px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Inter Tight","Noto Sans SC",sans-serif;font-weight:600;line-height:1.1;margin:0}
+h2{font-size:21px}h3{font-size:15px}
+.mono,pre,textarea{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+.panel{background:var(--pn);border:1px solid var(--ln);border-radius:10px;padding:16px}
+.btn,select,.inp{min-height:44px;padding:8px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--pn)}
+.btn{cursor:pointer}.btn:hover{border-color:var(--ink)}.btn:disabled{opacity:.4;cursor:default;border-color:var(--ln)}
+.btn.pri{background:var(--ink);color:var(--pn);border-color:var(--ink)}
+.meta{color:var(--mu);font-size:14px}.err{color:var(--red);font-size:14px}
+.src{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.lh{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:10px}.lh h2{margin-right:auto}
+:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
