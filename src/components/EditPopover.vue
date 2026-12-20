@@ -4,7 +4,7 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef } from 'vue';
 import { autoUpdate, flip, offset, shift, useFloating, type VirtualElement } from '@floating-ui/vue';
 import { ACKS, OPS, hx, isCond, nBytes, type Ack, type CmpOp } from '../core';
-import { G } from '../waveform';
+import { G, PAD } from '../waveform';
 import { useEditor, type ByteFmt, type FormTab } from '../composables/useEditor';
 import SegButtons from './SegButtons.vue';
 
@@ -23,7 +23,7 @@ const reference = computed<VirtualElement | null>(() => {
       let x0: number, x1: number;
       if (p.mode === 'insert') {
         const last = its[its.length - 1];
-        x0 = x1 = p.pos < its.length ? its[p.pos].x : last ? last.x + last.w : 8;
+        x0 = x1 = p.pos < its.length ? its[p.pos].x : last ? last.x + last.w : PAD;
       } else {
         if (!s || !its[s[0]] || !its[s[1]]) return r;
         x0 = its[s[0]].x; x1 = its[s[1]].x + its[s[1]].w;

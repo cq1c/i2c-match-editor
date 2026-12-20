@@ -1,6 +1,6 @@
 // Horizontal layout of a pattern and hit testing on it.
 import { isCond, orLen, type Pattern, type PatEl } from '../core';
-import { CW, G, SW, ackS, type Bit } from './geometry';
+import { CW, G, PAD, SW, ackS, type Bit } from './geometry';
 
 export interface LayoutByte { ack: Bit; bits: Bit[] }
 export interface LayoutItem {
@@ -20,7 +20,7 @@ export interface Layout { items: LayoutItem[]; W: number }
 
 export function layout(pat: Pattern): Layout {
   const items: LayoutItem[] = [];
-  let x = 8;
+  let x = PAD;
   pat.forEach((el, i) => {
     if (isCond(el)) { items.push({ i, el, x, w: SW, bytes: [], addr: false, gap: false }); x += SW; return; }
     const prev = pat[i - 1];
@@ -38,7 +38,7 @@ export function layout(pat: Pattern): Layout {
     items.push({ i, el, x, w, bytes, addr, gap });
     x += w;
   });
-  return { items, W: x + 10 };
+  return { items, W: x + PAD };
 }
 
 /** Item under canvas point (X, Y); ack is true when the point is on that item's ACK cell. */
@@ -46,6 +46,12 @@ export function hitAt(items: LayoutItem[], X: number, Y: number): { it: LayoutIt
   const it = items.find(t => X >= t.x && X < t.x + t.w);
   if (!it) return null;
   return { it, ack: it.bytes.length > 0 && (X - it.x) % (9 * CW) >= 8 * CW && Y >= G.dh - 8 && Y <= G.bb };
+}
+
+/** True when canvas x is over item i or within `reach` px of it (the strip where its + buttons sit). */
+export function nearItem(items: LayoutItem[], i: number, X: number, reach: number): boolean {
+  const it = items[i];
+  return !!it && X >= it.x - reach && X < it.x + it.w + reach;
 }
 
 /** Index of the item at canvas x, clamped to the first / last item; null for an empty pattern. */

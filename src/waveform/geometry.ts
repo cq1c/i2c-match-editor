@@ -20,6 +20,13 @@ export const SW = 32;
 export const H = 122;
 /** Row y positions: index label, SDA high/low, SCL high/low, DATA box top/bottom. */
 export const G = { idx: 16, dh: 34, dl: 72, ch: 39, cl: 67, bt: 88, bb: 112 } as const;
+/**
+ * Insert (+) buttons on both sides of the hovered item: diameter, gap to the item edge, and centre y (canvas middle).
+ * They sit entirely outside the item, so the hovered byte's own bits and ACK / NACK are never covered.
+ */
+export const PLUS = { d: 24, gap: 2, y: H / 2 } as const;
+/** Padding before the first and after the last item; leaves room for the insert buttons at both ends. */
+export const PAD = PLUS.d + PLUS.gap + 4;
 /** SDA slant half-width, SCL slant half-width, SCL rise / fall offset inside a bit cell. */
 export const SL = 3, SLC = 1.5, RISE = 11, FALL = 25;
 

@@ -3,7 +3,7 @@
 // auto-scroll near the edges, hover for + insert buttons). Drawing itself lives in src/waveform.
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue';
 import { exprText, isCond } from '../core';
-import { G, H, drawWaveform, hitAt, indexAtX, waveJSON } from '../waveform';
+import { G, H, PLUS, drawWaveform, hitAt, indexAtX, nearItem, waveJSON } from '../waveform';
 import { useEditor } from '../composables/useEditor';
 
 const ed = useEditor();
@@ -66,6 +66,9 @@ const onDown = (e: PointerEvent) => {
   }
   raf = requestAnimationFrame(autoScroll);
 };
+const SWITCH_MS = 350, REACH = PLUS.gap + PLUS.d + 8;
+let swTimer = 0, swTo: number | null = null;
+const cancelSwitch = () => { clearTimeout(swTimer); swTimer = 0; };
 const onMove = (e: PointerEvent) => {
   const X = cx(e);
   if (D) {
@@ -78,8 +81,19 @@ const onMove = (e: PointerEvent) => {
     }
     return;
   }
-  const hit = hitAt(lay.value.items, X, cy(e)), i = hit ? hit.it.i : null;
-  if (i !== ui.hov) ui.hov = i;
+  const hit = hitAt(lay.value.items, X, cy(e)), i = hit ? hit.it.i : null, cur = ui.hov;
+  if (i === cur) { cancelSwitch(); return; }
+  // Hover intent: with + buttons showing, a pointer that strays onto a neighbour within reach of them (typically on its
+  // way to a button) keeps the current item for a moment; past that reach the hover follows the pointer at once.
+  if (cur != null && !ui.pop && nearItem(lay.value.items, cur, X, REACH)) {
+    if (swTimer && swTo === i) return;
+    cancelSwitch();
+    swTo = i;
+    swTimer = window.setTimeout(() => { swTimer = 0; ui.hov = swTo != null && lay.value.items[swTo] ? swTo : null; }, SWITCH_MS);
+    return;
+  }
+  cancelSwitch();
+  ui.hov = i;
 };
 const onUp = () => {
   if (!D) return;
@@ -95,23 +109,24 @@ const onUp = () => {
   ed.openEdit();
 };
 const onCancel = () => { if (D) { cancelAnimationFrame(raf); D = null; } };
-const onLeave = () => { if (!D) ui.hov = null; };
+const onLeave = () => { if (!D) { cancelSwitch(); ui.hov = null; } };
 
 onBeforeUnmount(() => {
   cancelAnimationFrame(raf);
+  cancelSwitch();
   themeObserver.disconnect();
   darkQuery?.removeEventListener('change', bump);
 });
 
-// + buttons on both sides of the hovered item
-const plusY = (G.bt + G.bb) / 2;
+// + buttons on both sides of the hovered item, vertically centred and entirely outside it so they never cover its ACK
+const plusOff = PLUS.gap + PLUS.d / 2;
 const pluses = computed(() => {
   const its = lay.value.items, i = ui.hov;
   if (i == null || !its[i] || ui.pop) return [];
   const it = its[i];
   return [
-    { pos: i, x: it.x, where: '之前', n: i + 1 },
-    { pos: i + 1, x: it.x + it.w, where: '之后', n: i + 1 },
+    { pos: i, x: it.x - plusOff, side: 'l', where: '之前', n: i + 1 },
+    { pos: i + 1, x: it.x + it.w + plusOff, side: 'r', where: '之后', n: i + 1 },
   ];
 });
 
@@ -154,11 +169,12 @@ const rowLabels: [string, number, number][] = [
             <button
               v-for="p in pluses"
               :key="'p' + p.pos + p.where"
-              class="plus"
+              :class="['plus', p.side]"
               type="button"
-              :style="{ left: p.x + 'px', top: plusY + 'px' }"
+              :style="{ left: p.x + 'px', top: PLUS.y + 'px', '--d': PLUS.d + 'px', '--gap': PLUS.gap + 'px' }"
               :aria-label="`在第 ${p.n} 项${p.where}插入`"
               :title="`在此${p.where}插入`"
+              @pointerenter="cancelSwitch"
               @click="ed.openInsert(p.pos)"
             >+</button>
           </div>
@@ -182,8 +198,12 @@ const rowLabels: [string, number, number][] = [
 .scr{overflow-x:auto;border-left:1px solid var(--ln);overscroll-behavior-x:contain}
 .scrin{position:relative;width:max-content}
 .cv{display:block;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:pan-x}
-.plus{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;border:1.5px solid var(--sel);background:var(--pn);color:var(--sel);font:600 20px/1 Inter,sans-serif;cursor:pointer;display:grid;place-items:center;padding:0;box-shadow:0 2px 6px rgb(0 0 0/.18)}
+.plus{position:absolute;width:var(--d);height:var(--d);margin:calc(var(--d) / -2) 0 0 calc(var(--d) / -2);border-radius:50%;border:1.5px solid var(--sel);background:var(--pn);color:var(--sel);font:600 18px/1 Inter,sans-serif;cursor:pointer;display:grid;place-items:center;padding:0;box-shadow:0 2px 6px rgb(0 0 0/.18)}
 .plus:hover{background:var(--sel);color:#fff}
+/* Invisible hit area: bridges the gap to the item (so there is no dead strip to cross) and pads the other sides. */
+.plus::before{content:'';position:absolute;top:-6px;bottom:-6px;left:-4px;right:-4px}
+.plus.l::before{right:calc(-1 * (var(--gap) + 2.5px))}
+.plus.r::before{left:calc(-1 * (var(--gap) + 2.5px))}
 .expr{padding:10px 16px;border-top:1px solid var(--ln);font:14px/1.5 "JetBrains Mono",monospace;overflow-wrap:anywhere}
 .expr b{font-weight:600;color:var(--mu);font-family:Inter,"Noto Sans SC",sans-serif;margin-right:8px}
 .wvf{padding:8px 16px;border-top:1px solid var(--ln)}
