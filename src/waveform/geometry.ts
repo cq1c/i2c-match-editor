@@ -4,6 +4,7 @@
 // window before a bit runs X+FALL-CW .. X+RISE and its centre is lowMid(X). Every SDA slant (2*SL wide) is centred on
 // that point: its midpoint sits at mid-height on lowMid, so tSU;DAT == tHD;DAT, and a rising and a falling slant on the
 // same boundary cross symmetrically like an eye diagram (used for don't care, 0xAA over 0x55).
+// Optional-group brackets take no width and no time.
 // START/Sr/STOP slants are centred on the flat SCL high segment. No bit grid: SCL drawn inside SDA marks each bit.
 // tests/timing.test.ts checks all of this.
 import type { Ack } from '../core';
@@ -17,14 +18,18 @@ export const CW = 28;
 /** Width of a START / Sr / STOP item. */
 export const SW = 32;
 /** Canvas height. */
-export const H = 122;
-/** Row y positions: index label, SDA high/low, SCL high/low, DATA box top/bottom. */
-export const G = { idx: 16, dh: 34, dl: 72, ch: 39, cl: 67, bt: 88, bb: 112 } as const;
+export const H = 146;
 /**
- * Insert (+) buttons on both sides of the hovered item: diameter, gap to the item edge, and centre y (canvas middle).
- * They sit entirely outside the item, so the hovered byte's own bits and ACK / NACK are never covered.
+ * Row y positions: index label, SDA high/low, SCL high/low, DATA box top/bottom, and the centre of the 「可选组」 row
+ * (each group's count is written there; clicking it edits the group).
  */
-export const PLUS = { d: 24, gap: 2, y: H / 2 } as const;
+export const G = { idx: 16, dh: 34, dl: 72, ch: 39, cl: 67, bt: 88, bb: 112, grp: 131 } as const;
+/**
+ * Insert (+) buttons on both sides of the hovered item: diameter, gap to the item edge, and centre y (middle of the
+ * waveform, not counting the 「可选组」 row). They sit entirely outside the item, so the hovered byte's own bits and
+ * ACK / NACK are never covered.
+ */
+export const PLUS = { d: 24, gap: 2, y: 65 } as const;
 /** Padding before the first and after the last item; leaves room for the insert buttons at both ends. */
 export const PAD = PLUS.d + PLUS.gap + 4;
 /** SDA slant half-width, SCL slant half-width, SCL rise / fall offset inside a bit cell. */

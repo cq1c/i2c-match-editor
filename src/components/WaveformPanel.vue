@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // The waveform panel: canvas drawing plus pointer interaction (click ACK cell to cycle, drag to select with
 // auto-scroll near the edges, hover for + insert buttons). Drawing itself lives in src/waveform.
+// Each optional group's count is written in the 「可选组」 row under the DATA row (buttons overlaid on the canvas, as
+// wide as the group); clicking one selects that group and opens the group menu.
 import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue';
-import { exprText, isCond } from '../core';
+import { GROUP_Q, exprText, groupText, isData, type OpenEl } from '../core';
 import { G, H, PLUS, drawWaveform, hitAt, indexAtX, nearItem, waveJSON } from '../waveform';
 import { useEditor } from '../composables/useEditor';
 
@@ -50,8 +52,15 @@ const autoScroll = () => {
   raf = requestAnimationFrame(autoScroll);
 };
 
+/**
+ * Clears text selected on the page: after a click on the canvas or a group label, Ctrl+C copies the selected items
+ * (with text selected, the shortcuts leave Ctrl+C to the browser).
+ */
+const clearTextSel = () => getSelection()?.removeAllRanges();
+
 const onDown = (e: PointerEvent) => {
   if (e.button) return;
+  clearTextSel();
   const hit = hitAt(lay.value.items, cx(e), cy(e));
   if (!hit) { ui.sel = null; ui.pop = null; return; }
   D = { a: hit.it.i, x0: e.clientX, moved: false, ack: hit.ack, pt: e.pointerType };
@@ -130,13 +139,26 @@ const pluses = computed(() => {
   ];
 });
 
+// 「可选组」 row: one button per group, as wide as the group (centred and as wide as its text when the group is narrower)
+const CHIP_H = 20;
+const chips = computed(() => {
+  const { items, groups } = lay.value, s = ui.sel;
+  return groups.flatMap(gr => {
+    const a = items[gr.open], b = items[gr.close], open = a?.el as OpenEl | undefined;
+    if (!a || !b || !open) return [];
+    const text = groupText(open);
+    return [{ open: gr.open, x: a.x, w: b.x + b.w - a.x, text, on: !!s && s[0] === s[1] && (s[0] === gr.open || s[0] === gr.close) }];
+  });
+});
+
 const expr = computed(() => exprText(S.pat));
-const dataCount = computed(() => S.pat.filter(e => !isCond(e)).length);
+const dataCount = computed(() => S.pat.filter(isData).length);
 const copyWave = () => ed.copyText(JSON.stringify(waveJSON(lay.value.items)), 'wcp');
 const rowLabels: [string, number, number][] = [
   ['SDA', (G.dh + G.dl) / 2 - 2, 1],
   ['SCL', (G.dh + G.dl) / 2 + 14, 0.5],
   ['数据', (G.bt + G.bb) / 2 + 5, 1],
+  ['可选组', G.grp + 4, 1],
 ];
 </script>
 
@@ -177,13 +199,34 @@ const rowLabels: [string, number, number][] = [
               @pointerenter="cancelSwitch"
               @click="ed.openInsert(p.pos)"
             >+</button>
+            <div class="grow" :style="{ top: G.grp - CHIP_H / 2 + 'px', height: CHIP_H + 'px' }">
+              <button
+                v-for="c in chips"
+                :key="'g' + c.open"
+                :class="['gchip', { on: c.on }]"
+                type="button"
+                :style="{ left: c.x + c.w / 2 + 'px', minWidth: c.w + 'px' }"
+                :aria-label="`可选组（第 ${c.open + 1} 项起）：${c.text}，点开修改`"
+                title="点这里改这个可选组"
+                @pointerenter="cancelSwitch(); ui.hov = null"
+                @pointerdown="clearTextSel"
+                @click="ed.pickGroup(c.open)"
+              >{{ c.text }}</button>
+            </div>
           </div>
         </div>
+      </div>
+      <!-- legend: the purple optional group; the swatch uses the same colour variable as the canvas tint -->
+      <div class="legend" aria-label="图例">
+        <span class="lg">
+          <span class="grp-bg" aria-hidden="true" />
+          <span><b class="grp-text">紫色</b>：可选组，紫底里的项可以没有。数据下面「可选组」一行写次数，点它改这个组：「{{ GROUP_Q['?'] }}」是 <code>( … )?</code>，「{{ GROUP_Q['*'] }}」是 <code>( … )*</code>；「优先」：组匹配上了的帧先用，都没有才用别的帧（回退）</span>
+        </span>
       </div>
       <div class="expr"><b>表达式</b>{{ expr }}</div>
       <div class="wvf meta">
         点 ACK 位在 ACK / NACK / 任意之间切换 · 拖选字节编辑，拖到边缘自动滚动 · 悬停字节两侧的 + 插入 ·
-        斜纹眼图（0xAA 叠 0x55，对称交叉）表示 don't care · Ctrl+C / X / V / Z / Y
+        点「可选组」一行的紫字改可选组 · 斜纹眼图（0xAA 叠 0x55，对称交叉）表示 don't care · Ctrl+C / X / V / Z / Y
       </div>
     </div>
   </section>
@@ -204,6 +247,17 @@ const rowLabels: [string, number, number][] = [
 .plus::before{content:'';position:absolute;top:-6px;bottom:-6px;left:-4px;right:-4px}
 .plus.l::before{right:calc(-1 * (var(--gap) + 2.5px))}
 .plus.r::before{left:calc(-1 * (var(--gap) + 2.5px))}
+/* 「可选组」 row: only the buttons take the pointer, the gaps between them still reach the canvas */
+.grow{position:absolute;left:0;right:0;pointer-events:none}
+.gchip{position:absolute;top:0;height:100%;transform:translateX(-50%);padding:0 8px;pointer-events:auto;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--grp);cursor:pointer;white-space:nowrap;font:12px/1 Inter,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
+.gchip:hover{background:color-mix(in srgb,var(--grp) 12%,transparent)}
+.gchip.on{border-color:var(--grp);background:color-mix(in srgb,var(--grp) 12%,transparent);font-weight:600}
+.gchip:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:10px 16px;border-top:1px solid var(--ln);font-size:13px}
+.lg{display:inline-flex;align-items:center;gap:6px}
+.lg code{font:13px "JetBrains Mono",ui-monospace,monospace}
+.grp-text{color:var(--grp)}
+.grp-bg{flex:none;width:40px;height:18px;border-radius:3px;background:color-mix(in srgb,var(--grp) 10%,transparent)}
 .expr{padding:10px 16px;border-top:1px solid var(--ln);font:14px/1.5 "JetBrains Mono",monospace;overflow-wrap:anywhere}
 .expr b{font-weight:600;color:var(--mu);font-family:Inter,"Noto Sans SC",sans-serif;margin-right:8px}
 .wvf{padding:8px 16px;border-top:1px solid var(--ln)}

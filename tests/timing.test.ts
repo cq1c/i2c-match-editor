@@ -1,7 +1,10 @@
 // Geometry / timing check for the waveform drawing (ported from tools/timing-check.mjs).
-// Builds 300 random structurally valid patterns (plus the default one) and checks every SDA/SCL edge.
+// Builds 300 random structurally valid patterns (plus the default one, about a third with an optional group) and checks
+// every SDA/SCL edge. Group brackets take no width, so setup = hold = 7 px with or without groups.
 import { expect, it } from 'vitest';
-import { DEFPAT, exprText, mkAny, mkB, mkC, mkCmp, mkOr, structErr, type Ack, type PatEl, type Pattern } from '../src/core';
+import {
+  DEFPAT, exprText, mkAny, mkB, mkC, mkClose, mkCmp, mkOpen, mkOr, structErr, type Ack, type PatEl, type Pattern,
+} from '../src/core';
 import {
   FALL, G, RISE, SL, SLC, layout, rails, sdaLines, trace, xFor, yC, yS,
   type Bit, type Boundary, type Level, type SclEdge,
@@ -22,6 +25,11 @@ for (let tries = 0; pats.length < 300 && tries < 200000; tries++) {
   const p: Pattern = [mkC('S')], n = 1 + rnd(9);
   for (let k = 0; k < n; k++) p.push(randEl());
   if (rnd(2)) p.push(mkC('P'));
+  if (rnd(7) < 3) { // wrap a run in an optional group (rnd's lowest bit alternates, so not rnd(2) again)
+    const a = 1 + rnd(p.length - 1), b = a + rnd(p.length - a);
+    p.splice(b + 1, 0, mkClose());
+    p.splice(a, 0, mkOpen(rnd(5) < 2 ? '*' : '?', rnd(3) === 0));
+  }
   if (!structErr(p)) pats.push(p);
 }
 
@@ -33,6 +41,7 @@ const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
 
 it('waveform timing and geometry rules hold for 300 patterns', () => {
   expect(pats.length).toBe(300);
+  expect(pats.filter(p => p.some(el => el.t === '(')).length).toBeGreaterThan(50);
   let nb = 0, nsl = 0, xx = 0, minGap = Infinity;
   const tsu = new Set<string>(), thd = new Set<string>(), problems: string[] = [];
   const err = (...a: string[]) => { problems.push(a.join(' ')); };
@@ -41,7 +50,7 @@ it('waveform timing and geometry rules hold for 300 patterns', () => {
     const name = exprText(pat);
     const { items, W } = layout(pat), { TC, BND, CELLS } = trace(items), L = sdaLines(BND, W);
     nb += BND.length;
-    const owner = (x: number) => items.find(it => x >= it.x - SL && x < it.x + it.w)!;
+    const owner = (x: number) => items.find(it => it.w > 0 && x >= it.x - SL && x < it.x + it.w)!;
     for (const b of BND) {
       const it = owner(b.C), scl = sclAt(TC, b.C), sl: [number, Level, Level][] = [];
       for (const a of rails(b.p)) for (const c of rails(b.n)) {
@@ -83,6 +92,7 @@ it('waveform timing and geometry rules hold for 300 patterns', () => {
       if (lvAt(BND, sp) !== c.s) err('SDA level at sample point differs from the bit', name);
       if (sclAt(TC, sp) !== 1) err('SCL not high at sample point', name);
       if (sp - 4 < c.X + RISE + SLC || sp + 4 > c.X + FALL - SLC) err('bit digit outside SCL high', name);
+      if (c.C1 <= c.C) err('bit level runs backwards', name);
     }
     const cnt = new Map<string, number>(), key = (x: number, y: number) => x.toFixed(6) + ',' + y;
     for (const [a, b, c, d] of L) for (const k of [key(a, b), key(c, d)]) cnt.set(k, (cnt.get(k) || 0) + 1);
@@ -98,7 +108,7 @@ it('waveform timing and geometry rules hold for 300 patterns', () => {
     }
   }
 
-  console.info(`patterns ${pats.length} · SDA boundaries ${nb} · slants ${nsl} · don't-care crossings ${xx}`);
+  console.info(`patterns ${pats.length} (${pats.filter(p => p.some(el => el.t === '(')).length} with a group) · SDA boundaries ${nb} · slants ${nsl} · don't-care crossings ${xx}`);
   console.info(`tSU ${[...tsu].join(',')} px · tHD ${[...thd].join(',')} px · closest SDA/SCL slant gap ${minGap.toFixed(2)} px`);
   expect(problems.slice(0, 12)).toEqual([]);
   expect([...tsu]).toEqual(['7.000']);

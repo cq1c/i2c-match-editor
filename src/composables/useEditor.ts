@@ -1,22 +1,23 @@
-// Editor state and operations: pattern, selection, undo / redo, clipboard, the floating menu's form, test frame.
-// Created once in App.vue and shared with the components through provide / inject.
+// Editor state and operations: pattern, selection, undo / redo, clipboard, optional groups, the floating menu's form,
+// test frame. Created once in App.vue and shared with the components through provide / inject.
 import { computed, inject, provide, reactive, ref, shallowRef, type InjectionKey } from 'vue';
 import {
-  DEFPAT, SAMPLES, bitStr, clone, encodeInts, hx, isCond, isSampleKey, isStartType, matchFrame, mkAny, mkB, mkC, mkCmp,
-  mkOr, nBytes, normStarts, parseFrame, parsePat, sanitize, structErr, validate,
-  type Ack, type CmpOp, type NumFmt, type OrFmt, type PatEl, type Pattern, type SampleKey, type SelRange,
+  DEFPAT, SAMPLES, bitStr, clone, encodeInts, hx, isData, isMark, isSampleKey, isStartType, matchFrame, mkAny, mkB, mkC,
+  mkClose, mkCmp, mkOpen, mkOr, nBytes, normStarts, parseFrame, parsePat, partners, sanitize, structErr, validate,
+  type Ack, type CmpOp, type GroupQ, type NumFmt, type OpenEl, type OrFmt, type PatEl, type Pattern, type SampleKey,
+  type SelRange,
 } from '../core';
 import { layout } from '../waveform';
 
 export type PopState = { mode: 'edit' } | { mode: 'insert'; pos: number };
-export type FormTab = 'quick' | 'byte' | 'any' | 'cmp' | 'or';
+export type FormTab = 'quick' | 'byte' | 'any' | 'cmp' | 'or' | 'group';
 export type ByteFmt = 'hex' | 'ascii' | 'bin' | 'int';
 
 /** Fields of the floating menu. */
 export interface EditForm {
   tab: FormTab;
-  /** byte tab */
-  fmt: ByteFmt; val: string;
+  /** byte tab; wrap = 「包含 ASCII 字符串」: an any ×n before and after the bytes */
+  fmt: ByteFmt; val: string; wrap: boolean;
   /** any tab: 1–255 or n */
   anyN: string;
   /** cmp tab */
@@ -50,7 +51,7 @@ export function createEditor() {
     perr: '',
   });
   const fm = reactive<EditForm>({
-    tab: 'byte', fmt: 'hex', val: '', anyN: 'n', op: 'in', cv: '-400', cv2: '1250', clen: 2, csg: true, cbe: true,
+    tab: 'byte', fmt: 'hex', val: '', wrap: false, anyN: 'n', op: 'in', cv: '-400', cv2: '1250', clen: 2, csg: true, cbe: true,
     cfmt: 'dec', orFmt: 'ascii', orVal: 'OK|ERR', ack: 'a', qa: '0x50', qrw: 'x',
   });
   /** Set by WaveformPanel; used to place the floating menu and to scroll the selection into view. */
@@ -61,13 +62,15 @@ export function createEditor() {
     try { return parseFrame(S.ftxt); } catch { return parseFrame(SAMPLES.eeprom.txt); }
   });
   const lay = computed(() => layout(S.pat));
-  const res = computed(() => matchFrame(S.pat, frame.value));
+  const res = computed(() => {
+    try { return matchFrame(S.pat, frame.value); } catch { return null; }
+  });
 
   let flashTimer = 0;
   const flash = (m: string) => {
     ui.msg = m;
     clearTimeout(flashTimer);
-    flashTimer = window.setTimeout(() => { ui.msg = ''; }, 4000);
+    flashTimer = setTimeout(() => { ui.msg = ''; }, 4000) as unknown as number;
   };
 
   // history
@@ -95,7 +98,7 @@ export function createEditor() {
 
   /**
    * Applies f to a copy of the pattern. The result is normalised (S / Sr by position) and rejected when it breaks
-   * the I2C structure. f may return the new selection (null clears it, undefined keeps it).
+   * the structure (I2C, brackets, optional groups). f may return the new selection (null clears it, undefined keeps it).
    */
   const edit = (f: (p: Pattern) => SelRange | null | void, note = ''): boolean => {
     const np = S.pat.map(e => ({ ...e })), r = f(np), notes = normStarts(np), er = structErr(np);
@@ -113,12 +116,12 @@ export function createEditor() {
   const sel = (): SelRange | null => (ui.sel ? [ui.sel[0], ui.sel[1]] : null);
   const toggleAck = (i: number) => {
     const el = S.pat[i];
-    if (!el || isCond(el)) return;
-    edit(p => { const e = p[i]; if (!isCond(e)) e.ack = ({ a: 'n', n: 'x', x: 'a' } as const)[e.ack]; });
+    if (!el || !isData(el)) return;
+    edit(p => { const e = p[i]; if (isData(e)) e.ack = ({ a: 'n', n: 'x', x: 'a' } as const)[e.ack]; });
   };
   const setAckSel = (m: Ack) => {
     const s = sel();
-    if (s) edit(p => { for (let k = s[0]; k <= s[1]; k++) { const e = p[k]; if (!isCond(e)) e.ack = m; } });
+    if (s) edit(p => { for (let k = s[0]; k <= s[1]; k++) { const e = p[k]; if (isData(e)) e.ack = m; } });
   };
   /** Cycles bit k (0 = MSB) of the selected byte through 0 -> 1 -> x. */
   const setBit = (k: number) => {
@@ -132,9 +135,18 @@ export function createEditor() {
       e.v = nx === 1 ? e.v | b : e.v & ~b;
     });
   };
+  /** Deletes the selection; a deleted bracket takes its partner with it (the group's contents stay). */
   const del = () => {
     const s = sel();
-    if (s && edit(p => { p.splice(s[0], s[1] - s[0] + 1); return null; })) ui.pop = null;
+    if (!s) return;
+    let pair: Map<number, number>;
+    try { pair = partners(S.pat); } catch { pair = new Map(); }
+    const gone = new Set<number>();
+    for (let k = s[0]; k <= s[1]; k++) {
+      gone.add(k);
+      if (isMark(S.pat[k]) && pair.has(k)) gone.add(pair.get(k)!);
+    }
+    if (edit(p => { for (const k of [...gone].sort((a, b) => b - a)) p.splice(k, 1); return null; })) ui.pop = null;
   };
 
   let CLIP: PatEl[] | null = null;
@@ -177,11 +189,11 @@ export function createEditor() {
     if (!s) return false;
     return edit(p => { p.splice(s[0], s[1] - s[0] + 1, ...els); return [s[0], s[0] + els.length - 1]; });
   };
-  // A start inserted right before another start: the old one becomes Sr (normStarts) and an address placeholder
-  // (xxxxxxx0, write, ACK) goes between them, since S directly followed by Sr is not valid I2C.
+  // An inserted start (S / Sr) is always followed by an address placeholder byte (xxxxxxx0, write, ACK): a start needs
+  // at least one byte after it, and without one, a start inserted before another start (such as the Sr that opens an
+  // optional group) would be merged with it by normStarts, and the group would lose its Sr. S or Sr follows position.
   const insertAt = (pos: number, els: PatEl[]) => {
-    const last = els[els.length - 1], nx = S.pat[pos];
-    const gap = !!last && isStartType(last.t) && (!nx || nx.t === 'P' || isStartType(nx.t));
+    const last = els[els.length - 1], gap = !!last && isStartType(last.t);
     return edit(
       p => {
         p.splice(pos, 0, ...els, ...(gap ? [mkB(0, 1, 'a')] : []));
@@ -191,13 +203,46 @@ export function createEditor() {
     );
   };
 
+  // optional groups
+  /** Wraps the selection in an optional group (at most once, not preferred), selects its bracket and opens the group menu. */
+  const wrapGroup = () => {
+    const s = sel();
+    if (!s) return;
+    if (edit(p => { p.splice(s[1] + 1, 0, mkClose()); p.splice(s[0], 0, mkOpen('?', false)); return [s[0], s[0]]; })) openEdit();
+  };
+  /** Index of the opening bracket of the group that bracket i belongs to. */
+  const groupOpen = (i: number): number | null => {
+    const el = S.pat[i];
+    if (!el || !isMark(el)) return null;
+    if (el.t === '(') return i;
+    try { return partners(S.pat).get(i) ?? null; } catch { return null; }
+  };
+  /** Selects the group opened at index open (its text in the 「可选组」 row was clicked) and opens the group menu. */
+  const pickGroup = (open: number) => {
+    ui.hov = null;
+    ui.sel = [open, open];
+    openEdit();
+  };
+  const setGroup = (o: { q?: GroupQ; prefer?: boolean }) => {
+    const s = sel(), open = s && s[0] === s[1] ? groupOpen(s[0]) : null;
+    if (open === null) return;
+    edit(p => { Object.assign(p[open] as OpenEl, o); });
+  };
+  const ungroup = () => {
+    const s = sel(), open = s && s[0] === s[1] ? groupOpen(s[0]) : null;
+    if (open === null) return;
+    const close = partners(S.pat).get(open)!;
+    if (edit(p => { p.splice(close, 1); p.splice(open, 1); return null; })) ui.pop = null;
+  };
+
   // floating menu: form -> elements
   const build = (): PatEl[] => {
     const ack = fm.ack;
     if (fm.tab === 'byte') {
-      return fm.fmt === 'int'
+      const bytes = fm.fmt === 'int'
         ? encodeInts(fm.val).map(v => mkB(v, 255, ack))
         : parsePat(fm.fmt, fm.val).map(q => mkB(q.v, q.m, ack));
+      return fm.wrap ? [mkAny('n', 'x'), ...bytes, mkAny('n', 'x')] : bytes;
     }
     let e: PatEl;
     if (fm.tab === 'any') {
@@ -218,34 +263,42 @@ export function createEditor() {
     try { put(build()); } catch (e) { ui.perr = (e as Error).message; }
   };
 
-  /** Quick inserts: label and builder (null = only switches the form). */
-  const QK: [string, () => PatEl[] | null][] = [
-    ['起始（S / Sr 自动）', () => [mkC('S')]],
-    ['停止 P', () => [mkC('P')]],
-    ['任意 ×n', () => [mkAny('n', 'a')]],
-    ['任意 1 字节 NACK', () => [mkAny(1, 'n')]],
-    ['CR LF', () => [mkB(13), mkB(10)]],
-    ['s16 区间', () => [mkCmp({ len: 2, op: 'in', signed: true, val: '-400', val2: '1250' })]],
-    ['或：OK | ERR', () => [mkOr('OK|ERR')]],
-    ['ASCII 字符串…', () => { fm.tab = 'byte'; fm.fmt = 'ascii'; fm.val = ''; return null; }],
-    ['从机地址', () => {
+  /** Quick inserts: label, tooltip and builder (null = only switches the form). */
+  const QK: [string, string, () => PatEl[] | null][] = [
+    ['起始（S / Sr 自动）', '空闲处是 S，事务中间是 Sr；后面自动补地址占位字节', () => [mkC('S')]],
+    ['停止 P', '', () => [mkC('P')]],
+    ['任意 ×n', '任意个字节，应答任意', () => [mkAny('n', 'x')]],
+    ['任意 1 字节 NACK', '', () => [mkAny(1, 'n')]],
+    ['CR LF', '', () => [mkB(13), mkB(10)]],
+    ['s16 区间', '两个字节当有符号数，在 -400 到 1250 之间', () => [mkCmp({ len: 2, op: 'in', signed: true, val: '-400', val2: '1250' })]],
+    ['或：OK | ERR', '', () => [mkOr('OK|ERR')]],
+    ['ASCII 字符串…', '', () => { fm.tab = 'byte'; fm.fmt = 'ascii'; fm.val = ''; fm.wrap = false; return null; }],
+    ['包含 ASCII 字符串…', '前后各一个任意 ×n', () => { fm.tab = 'byte'; fm.fmt = 'ascii'; fm.val = ''; fm.wrap = true; return null; }],
+    ['可选 restart 读（优先）', '(Sr xxxxxxx1 *n·*)?优先：有 restart 读的帧先用', () => [mkOpen('?', true), mkC('Sr'), mkB(1, 1, 'a'), mkAny('n', 'x'), mkClose()]],
+    ['从机地址', '下面填的 7 位地址', () => {
       const t = fm.qa.trim().replace(/^0x/i, ''), a = /^[0-9a-f]{1,2}$/i.test(t) ? parseInt(t, 16) : -1;
       if (a < 0 || a > 127) throw new Error('7 位地址须在 0x00–0x7F');
       return [mkB((a << 1) | (fm.qrw === 'r' ? 1 : 0), fm.qrw === 'x' ? 0xFE : 0xFF, 'a')];
     }],
   ];
   const quick = (k: number) => {
-    try { put(QK[k][1]()); } catch (e) { ui.perr = (e as Error).message; }
+    try { put(QK[k][2]()); } catch (e) { ui.perr = (e as Error).message; }
   };
 
-  /** Opens the floating menu for the selection, with the form filled from the selected elements. */
+  /** Opens the floating menu for the selection, with the form filled from it; a single selected bracket opens the group menu. */
   const openEdit = () => {
     const s = sel();
     if (!s) return;
-    const data = S.pat.slice(s[0], s[1] + 1).filter(e => !isCond(e));
     ui.perr = '';
+    fm.wrap = false;
+    if (s[0] === s[1] && isMark(S.pat[s[0]])) {
+      fm.tab = 'group';
+      ui.pop = { mode: 'edit' };
+      return;
+    }
+    const data = S.pat.slice(s[0], s[1] + 1).filter(isData);
     const first = data[0];
-    fm.ack = first && !isCond(first) ? first.ack : 'a';
+    fm.ack = first ? first.ack : 'a';
     const nb = data.reduce((t, e) => t + nBytes(e), 0);
     if (nb >= 1 && nb <= 8) fm.clen = nb;
     const bytes = data.flatMap(e => (e.t === 'B' ? [e] : []));
@@ -271,7 +324,7 @@ export function createEditor() {
     ui.pop = { mode: 'edit' };
   };
   const openInsert = (pos: number) => {
-    ui.perr = ''; fm.tab = 'quick'; fm.ack = 'a';
+    ui.perr = ''; fm.tab = 'quick'; fm.ack = 'a'; fm.wrap = false;
     ui.pop = { mode: 'insert', pos };
   };
   const closePop = () => { ui.pop = null; };
@@ -305,6 +358,7 @@ export function createEditor() {
     S, ui, fm, canvasEl, scrollerEl, frame, lay, res,
     flash, undo, redo, canUndo, canRedo,
     sel, toggleAck, setAckSel, setBit, del, copy, cut, paste, pasteJSON, hasClip,
+    wrapGroup, groupOpen, pickGroup, setGroup, ungroup,
     QK, quick, applyForm, openEdit, openInsert, closePop, moveSel,
     pickSample, applyFrame, copyText,
   };

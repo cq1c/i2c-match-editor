@@ -1,5 +1,6 @@
-// WaveDrom WaveJSON export (SCL / SDA / DATA); don't care is 'x', a compressed any ×n is a '|' gap.
-import { dataText, isCond, type Ack } from '../core';
+// WaveDrom WaveJSON export (SCL / SDA / DATA); don't care is 'x', a compressed any ×n is a '|' gap. Optional-group
+// brackets take no time and are left out (WaveDrom has no notion of them).
+import { dataText, isCond, isMark, type Ack } from '../core';
 import type { Bit } from './geometry';
 import type { LayoutItem } from './layout';
 
@@ -19,6 +20,7 @@ export function waveJSON(items: LayoutItem[]): WaveJSON {
   };
   for (const it of items) {
     const el = it.el;
+    if (isMark(el)) continue;
     if (isCond(el)) {
       if (el.t === 'S') { add('1', '1', 'z'); add('1', '0', '.'); }
       else if (el.t === 'Sr') { add('0', '1', 'z'); add('1', '1', '.'); add('1', '0', '.'); }

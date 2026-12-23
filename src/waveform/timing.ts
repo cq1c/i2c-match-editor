@@ -7,8 +7,8 @@ import type { LayoutItem } from './layout';
 export type SclEdge = [number, Level, Level];
 /** SDA level change at boundary x C, from p to n; yl is the SCL level row it is timed against (G.cl data, G.ch START/STOP). */
 export interface Boundary { C: number; p: Bit; n: Bit; yl: number }
-/** One bit cell: k = 0..7 data bits, 8 = ACK; j = byte within the item. */
-export interface Cell { X: number; s: Bit; k: number; it: LayoutItem; j: number }
+/** One bit cell: k = 0..7 data bits, 8 = ACK; j = byte within the item; C .. C1 is where its SDA level runs (slant centres). */
+export interface Cell { X: number; s: Bit; k: number; it: LayoutItem; j: number; C: number; C1: number }
 export interface Trace {
   TC: SclEdge[];
   BND: Boundary[];
@@ -19,9 +19,10 @@ export interface Trace {
   sc: Level;
 }
 
+/** Optional-group brackets take no width and are skipped. */
 export function trace(items: LayoutItem[]): Trace {
   const TC: SclEdge[] = [], BND: Boundary[] = [], CON: (Boundary | null)[] = [], CELLS: Cell[] = [];
-  let sd: Bit = 1, sc: Level = 1;
+  let sd: Bit = 1, sc: Level = 1, last: Cell | null = null;
   const setC = (X: number, l: Level) => { if (l !== sc) { TC.push([X, sc, l]); sc = l; } };
   const setS = (C: number, l: Bit, yl: number, force = false): Boundary | null => {
     if (l === sd && !(force && l === 'x')) return null;
@@ -30,21 +31,29 @@ export function trace(items: LayoutItem[]): Trace {
     sd = l;
     return b;
   };
+  /** Position of the next SDA data edge; the previous bit's level runs up to it. */
+  const edgeAt = (X: number): number => {
+    const C = lowMid(X);
+    if (last) { last.C1 = C; last = null; }
+    return C;
+  };
   for (const it of items) {
     const { x, w } = it, t = it.el.t;
+    if (t === '(' || t === ')') continue;
     if (isCondType(t)) {
       const e = x + w - (CW - FALL);
       if (t === 'S' && sc === 1 && sd === 1) { CON.push(setS((x + e - SLC) / 2, 0, G.ch)); setC(e, 0); }
-      else if (t !== 'P') { setS(lowMid(x), 1, G.cl); setC(x + RISE, 1); CON.push(setS((x + RISE + e) / 2, 0, G.ch)); setC(e, 0); }
-      else { setS(lowMid(x), 0, G.cl); setC(x + RISE, 1); CON.push(setS((x + RISE + SLC + x + w) / 2, 1, G.ch)); }
+      else if (t !== 'P') { setS(edgeAt(x), 1, G.cl); setC(x + RISE, 1); CON.push(setS((x + RISE + e) / 2, 0, G.ch)); setC(e, 0); }
+      else { setS(edgeAt(x), 0, G.cl); setC(x + RISE, 1); CON.push(setS((x + RISE + SLC + x + w) / 2, 1, G.ch)); }
       continue;
     }
     it.bytes.forEach((b, j) => {
       const bx = x + j * 9 * CW;
       for (let k = 0; k < 9; k++) {
-        const X = bx + k * CW, s = k < 8 ? b.bits[k] : b.ack;
-        setS(lowMid(X), s, G.cl, true); setC(X + RISE, 1); setC(X + FALL, 0);
-        CELLS.push({ X, s, k, it, j });
+        const X = bx + k * CW, s = k < 8 ? b.bits[k] : b.ack, C = edgeAt(X);
+        setS(C, s, G.cl, true); setC(X + RISE, 1); setC(X + FALL, 0);
+        last = { X, s, k, it, j, C, C1: C + CW };
+        CELLS.push(last);
       }
     });
   }

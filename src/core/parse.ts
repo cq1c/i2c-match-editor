@@ -1,7 +1,10 @@
 // Text parsers: test frames, byte patterns, integers.
 import type { BytePat, Frame, FrameByte, FrameEvent, NumFmt } from './types';
 
-/** "S A0 00 Sr A1 5A C3! P": S / Sr / P conditions and hex bytes, '!' after a byte marks NACK. */
+/**
+ * "S A0 00 Sr A1 5A C3! P": S / Sr / P conditions and hex bytes, '!' after a byte marks NACK, '??' is an incomplete
+ * byte (only don't care matches it).
+ */
 export function parseFrame(s: string): Frame {
   const ev: FrameEvent[] = [], bytes: FrameByte[] = [];
   let next: 'addr' | 'data' = 'addr', rw: 'r' | 'w' = 'w';
@@ -10,12 +13,16 @@ export function parseFrame(s: string): Frame {
     const u = tok.toUpperCase();
     if (u === 'S' || u === 'SR') { ev.push({ t: u === 'S' ? 'S' : 'Sr' }); next = 'addr'; continue; }
     if (u === 'P') { ev.push({ t: 'P' }); continue; }
-    const m = u.match(/^(?:0X)?([0-9A-F]{1,2})(!?)$/);
-    if (!m) throw new Error('无法识别：' + tok);
-    const v = parseInt(m[1], 16);
+    let v: number | null = null, nack: boolean | null = null;
+    if (u !== '??') {
+      const m = u.match(/^(?:0X)?([0-9A-F]{1,2})(!?)$/);
+      if (!m) throw new Error('无法识别：' + tok);
+      v = parseInt(m[1], 16);
+      nack = !!m[2];
+    }
     let role: FrameByte['role'];
-    if (next === 'addr') { role = 'addr'; rw = v & 1 ? 'r' : 'w'; next = 'data'; } else role = rw;
-    const b: FrameByte = { v, nack: !!m[2], role, i: bytes.length };
+    if (next === 'addr') { role = 'addr'; rw = v !== null && v & 1 ? 'r' : 'w'; next = 'data'; } else role = rw;
+    const b: FrameByte = { v, nack, role, i: bytes.length };
     bytes.push(b);
     ev.push({ t: 'B', b });
   }

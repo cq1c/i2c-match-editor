@@ -1,6 +1,6 @@
 // Canvas colours come from the page's CSS custom properties. Those use light-dark(), which only resolves on a real
 // element, so each colour is read from a hidden probe element's computed `color`.
-export const PAL_KEYS = ['ink', 'mu', 'ln', 'pn', 'tint', 'one', 'scl', 'ok', 'red', 'sel'] as const;
+export const PAL_KEYS = ['ink', 'mu', 'ln', 'pn', 'tint', 'one', 'scl', 'ok', 'red', 'sel', 'grp'] as const;
 export type Palette = Record<(typeof PAL_KEYS)[number], string>;
 
 let probe: HTMLElement | null = null;

@@ -1,8 +1,10 @@
-// Canvas rendering of the waveform: selection / hover, SDA rails and don't-care eyes, SCL, START/STOP dots,
-// bit digits, DATA boxes with ACK flags, and match annotations above each item.
-import { dataText, isCond, spanBytes, spanLabel, type Frame, type MatchResult, type SelRange } from '../core';
-import { CW, FALL, G, H, RISE, SL, SLC, lowMid, xFor, yC } from './geometry';
-import type { Layout } from './layout';
+// Canvas rendering of the waveform: optional-group tint, selection / hover, SDA rails and don't-care eyes, SCL,
+// START/STOP dots, bit digits, DATA boxes with ACK flags, and match annotations above each item.
+// Group brackets are not drawn and take no width; a group's count and 优先 are written in the 「可选组」 row under the
+// DATA row, which WaveformPanel overlays as buttons.
+import { dataText, isCond, isMark, spanBytes, spanLabel, type Frame, type MatchResult, type SelRange } from '../core';
+import { CW, FALL, G, H, RISE, SL, SLC, xFor, yC } from './geometry';
+import { selX, type Layout } from './layout';
 import { readPalette, type Palette } from './palette';
 import { sdaLines, trace } from './timing';
 
@@ -16,6 +18,8 @@ export interface DrawState {
 
 const M = '13px "JetBrains Mono",ui-monospace,monospace';
 const MB = '700 13px "JetBrains Mono",ui-monospace,monospace';
+/** Kind labels above the items (Chinese text). */
+const SMALL = '12px Inter,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif';
 
 /** Hatch pattern tile for the don't-care eye. */
 function hatchTile(colour: string): HTMLCanvasElement {
@@ -30,7 +34,7 @@ function hatchTile(colour: string): HTMLCanvasElement {
 }
 
 export function drawWaveform(cv: HTMLCanvasElement, lay: Layout, st: DrawState, P: Palette = readPalette()): void {
-  const { items, W } = lay, { sel, hov, res, frame: F } = st, dpr = window.devicePixelRatio || 1;
+  const { items, groups, W } = lay, { sel, hov, res, frame: F } = st, dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
   const g = cv.getContext('2d');
@@ -56,13 +60,20 @@ export function drawWaveform(cv: HTMLCanvasElement, lay: Layout, st: DrawState, 
   const { TC, BND, CON, CELLS, sc } = trace(items), inSel = (i: number) => !!sel && i >= sel[0] && i <= sel[1];
   g.textAlign = 'center';
 
+  // optional-group tint
+  for (const gr of groups) {
+    const a = items[gr.open], b = items[gr.close];
+    if (!a || !b) continue;
+    g.fillStyle = P.grp; g.globalAlpha = 0.06; g.fillRect(a.x, 0, b.x + b.w - a.x, H); g.globalAlpha = 1;
+  }
   // hover and selection backgrounds
   if (hov != null && items[hov] && !inSel(hov)) {
     const it = items[hov];
     g.fillStyle = P.ink; g.globalAlpha = 0.05; g.fillRect(it.x, 0, it.w, H); g.globalAlpha = 1;
   }
-  if (sel && items[sel[0]] && items[sel[1]]) {
-    const x0 = items[sel[0]].x, x1 = items[sel[1]].x + items[sel[1]].w;
+  const sx = selX(lay, sel);
+  if (sx) {
+    const [x0, x1] = sx;
     box(x0 + 1, 1, x1 - x0 - 2, H - 2, 6);
     g.fillStyle = P.sel; g.globalAlpha = 0.1; g.fill();
     g.globalAlpha = 0.85; g.strokeStyle = P.sel; g.lineWidth = 1.5; g.stroke(); g.globalAlpha = 1;
@@ -70,7 +81,7 @@ export function drawWaveform(cv: HTMLCanvasElement, lay: Layout, st: DrawState, 
 
   // SDA high fill and don't-care eyes
   const hatch = g.createPattern(hatchTile(P.one), 'repeat');
-  for (const c of CELLS) { if (c.s !== 1) continue; g.fillStyle = P.one; g.fillRect(lowMid(c.X), G.dh, CW, G.dl - G.dh); }
+  for (const c of CELLS) { if (c.s !== 1) continue; g.fillStyle = P.one; g.fillRect(c.C, G.dh, c.C1 - c.C, G.dl - G.dh); }
   BND.forEach((b, i) => {
     if (b.n !== 'x') return;
     const b1 = BND[i + 1], n1 = b1 ? b1.n : 'x', C0 = b.C, C1 = b1 ? b1.C : W + SL;
@@ -112,7 +123,17 @@ export function drawWaveform(cv: HTMLCanvasElement, lay: Layout, st: DrawState, 
   };
   for (const it of items) {
     const { x, w, el, i } = it, s = inSel(i);
-    if (isCond(el)) { g.font = MB; g.fillStyle = P.ink; g.fillText(el.t, x + w / 2, mid); continue; }
+    const fail = !!res && !res.ok && res.fail!.pi === i;
+    if (isMark(el)) {
+      // brackets are not drawn; when the match stops on one, mark the group edge with ✗
+      if (fail) { g.font = MB; g.fillStyle = P.red; g.fillText('✗', x + w / 2, G.idx); }
+      continue;
+    }
+    if (isCond(el)) {
+      g.font = MB; g.fillStyle = fail ? P.red : P.ink; g.fillText(el.t, x + w / 2, mid);
+      if (fail) g.fillText('✗', x + w / 2, G.idx);
+      continue;
+    }
     if (it.gap) {
       const gx = x + 3 * CW, gw = 3 * CW;
       g.fillStyle = P.pn; g.fillRect(gx, G.dh - 7, gw, G.dl - G.dh + 14);
@@ -134,9 +155,9 @@ export function drawWaveform(cv: HTMLCanvasElement, lay: Layout, st: DrawState, 
     hexa(ab + 1, ab + CW - 1, 4);
     g.fillStyle = el.ack === 'a' ? P.ok : el.ack === 'n' ? P.red : P.mu; g.fill();
     g.fillStyle = '#fff'; g.fillText(el.ack === 'a' ? 'A' : el.ack === 'n' ? 'N' : '*', ab + CW / 2, mid);
-    g.textAlign = 'left'; g.font = M; g.fillStyle = P.mu;
+    g.textAlign = 'left'; g.font = SMALL; g.fillStyle = P.mu;
     const kind = it.addr ? '地址' : el.t === 'B' ? (el.m === 255 ? '' : '位模式') : el.t === 'any' ? '任意' : el.t === 'cmp' ? '比较' : '或';
-    const fail = !!res && !res.ok && res.fail!.pi === i, stx = fail ? '✗ 不匹配' : spanTxt(i);
+    const stx = fail ? '✗ 不匹配' : spanTxt(i);
     g.fillText(kind, x + 5, G.idx);
     if (stx) {
       const kx = x + 5 + (kind ? g.measureText(kind).width + 8 : 0);
